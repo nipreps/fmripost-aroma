@@ -6,24 +6,25 @@ build-backend = "hatchling.build"
 name = "fmripost-aroma"
 description = 'Run ICA-AROMA on fMRIPrep derivatives'
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.13"
 license = {file = "LICENSE"}
 keywords = []
 authors = [{name = "The NiPreps Developers", email = "nipreps@gmail.com"}]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
-  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
   "fmriprep @ git+https://github.com/nipreps/fmriprep.git@master",
-  "nipype >= 1.8.5",
+  "nipost[bids] >= 0.2",
+  "nipype >= 1.12.0",
   "nireports",
   "nitransforms >= 25.0.1",
-  "niworkflows",
-  "pybids >= 0.15.6",
+  "niworkflows >= 1.14.4",
+  "numpy >= 2.2",
+  "pybids >= 0.21",
   "sdcflows",
   "smriprep",
   "typer",
