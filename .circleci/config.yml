@@ -17,7 +17,14 @@ runinstall: &runinstall
       git checkout $CIRCLE_BRANCH
       echo "${VERSION}" > /src/fmripost-aroma/src/fmripost_aroma/VERSION
       echo "include src/fmripost_aroma/VERSION" >> /src/fmripost-aroma/src/fmripost_aroma/MANIFEST.in
-      pip install .[tests] --progress-bar off
+
+      # Install the locked dev environment and activate it for later steps
+      mkdir -p ~/.pixi/bin
+      curl -fsSL https://github.com/prefix-dev/pixi/releases/download/v0.85.0/pixi-x86_64-unknown-linux-musl.tar.gz \
+        | tar -xz -C ~/.pixi/bin
+      ~/.pixi/bin/pixi install -e dev --locked
+      ~/.pixi/bin/pixi shell-hook -e dev >> "$BASH_ENV"
+      source "$BASH_ENV"
 
       # Precaching fonts, set 'Agg' as default backend for matplotlib
       python -c "from matplotlib import font_manager"

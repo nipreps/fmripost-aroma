@@ -16,7 +16,7 @@ defaults:
   run:
     shell: bash
 
-# Force tox and pytest to use color
+# Force pytest to use color
 env:
   FORCE_COLOR: true
 
@@ -28,44 +28,31 @@ permissions:
   contents: read
 
 jobs:
-  stable:
-    # Check each OS, all supported Python, minimum versions and latest releases
-    runs-on: ${{ matrix.os }}
+  test:
+    # Newest Python and dependencies (dev), oldest (min), and each minor between
+    runs-on: ubuntu-latest
     strategy:
       matrix:
-        os: ['ubuntu-latest']
-        python-version: ['3.13', '3.14']
-        dependencies: ['full', 'pre']
-        include:
-          - os: ubuntu-latest
-            python-version: '3.13'
-            dependencies: 'min'
-
-    env:
-      DEPENDS: ${{ matrix.dependencies }}
+        environment: ['dev', 'min', 'py314']
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           fetch-depth: 0
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:
-          python-version: ${{ matrix.python-version }}
-          allow-prereleases: true
+          pixi-version: v0.85.0
+          environments: ${{ matrix.environment }}
+          locked: true
       - name: Display Python version
-        run: python -c "import sys; print(sys.version)"
-      - name: Install tox
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install tox tox-gh-actions
-      - name: Show tox config
-        run: tox c
-      - name: Run tox
-        run: tox -v --exit-and-dump-after 1200
+        run: pixi run -e ${{ matrix.environment }} python -c "import sys; print(sys.version)"
+      - name: Run test suite
+        run: pixi run -e ${{ matrix.environment }} test
+        timeout-minutes: 30
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         if: ${{ always() }}
         with:
-          files: cov.xml
+          files: coverage.xml
           token: ${{ secrets.CODECOV_TOKEN }}
