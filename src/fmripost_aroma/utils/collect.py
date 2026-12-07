@@ -102,16 +102,27 @@ def _nipost_spec(name: str) -> dict:
 def reference_key(space: str, spec: dict) -> str:
     """Return a unique, readable key for an output reference.
 
+    Numeric resolution labels are written without leading zeros, so that both
+    spellings of a resolution (e.g., ``2`` and ``02``) give the same key.
+
     Examples
     --------
     >>> reference_key('MNI152NLin6Asym', {'res': '2'})
     'MNI152NLin6Asym:res-2'
+    >>> reference_key('MNI152NLin6Asym', {'res': '02'})
+    'MNI152NLin6Asym:res-2'
+    >>> reference_key('MNI152NLin6Asym', {'res': 'native'})
+    'MNI152NLin6Asym:res-native'
     >>> reference_key('MNIPediatricAsym', {'res': '2', 'cohort': '1'})
     'MNIPediatricAsym:cohort-1:res-2'
     >>> reference_key('T1w', {})
     'T1w'
 
     """
+    spec = dict(spec)
+    if str(spec.get('res', '')).isdigit():
+        spec['res'] = str(int(spec['res']))
+
     return ''.join([space, *(f':{key}-{value}' for key, value in sorted(spec.items()))])
 
 
@@ -302,7 +313,7 @@ def _collect_one(fmriprep_dir: Path, entities: dict, references: list) -> dict:
 
     # Anatomical derivatives
     templates = sorted(
-        {template_key(space, spec) for space, spec in references if _is_template(space)}
+        {template_key(space, spec) for space, spec in references if _is_template(space, spec)}
     )
     out.update(_collect_anat(fmriprep_dir, subject, session, templates))
     return out
@@ -339,10 +350,24 @@ def _space_params(space: str, spec: dict) -> dict:
     }
 
 
-def _is_template(space: str) -> bool:
+def _is_template(space: str, spec: dict) -> bool:
+    """Return whether a reference is a TemplateFlow template.
+
+    The spec is passed because templates with cohorts only validate with their cohort.
+
+    Examples
+    --------
+    >>> _is_template('MNI152NLin6Asym', {'res': '2'})
+    True
+    >>> _is_template('MNIPediatricAsym', {'res': '2', 'cohort': '1'})
+    True
+    >>> _is_template('T1w', {})
+    False
+
+    """
     from niworkflows.utils.spaces import Reference
 
-    return Reference(space).standard
+    return Reference(space, dict(spec)).standard
 
 
 def _collect_anat(fmriprep_dir: Path, subject: str, session, templates: list[str]) -> dict:
