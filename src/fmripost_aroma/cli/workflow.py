@@ -34,14 +34,12 @@ a hard-limited memory-scope.
 
 def build_workflow(config_file, retval):
     """Create the Nipype Workflow that supports the whole execution graph."""
-    from pathlib import Path
-
     from fmriprep.utils.bids import check_pipeline_version
     from fmriprep.utils.misc import check_deps
     from niworkflows.utils.bids import collect_participants
-    from pkg_resources import resource_filename as pkgrf
 
     from fmripost_aroma import config
+    from fmripost_aroma.data import load as load_data
     from fmripost_aroma.reports.core import generate_reports
     from fmripost_aroma.workflows.base import init_fmripost_aroma_wf
 
@@ -55,7 +53,7 @@ def build_workflow(config_file, retval):
     retval['workflow'] = None
 
     banner = [f'Running fMRIPost-AROMA version {version}']
-    notice_path = Path(pkgrf('fmripost_aroma', 'data/NOTICE'))
+    notice_path = load_data('NOTICE')
     if notice_path.exists():
         banner[0] += '\n'
         banner += [f'License NOTICE {"#" * 50}']
@@ -155,12 +153,11 @@ def build_boilerplate(config_file, workflow):
     citation_files['md'].write_text(boilerplate)
 
     if not config.execution.md_only_boilerplate and citation_files['md'].exists():
-        from pathlib import Path
         from subprocess import CalledProcessError, TimeoutExpired, check_call
 
-        from pkg_resources import resource_filename as pkgrf
+        from fmripost_aroma.data import load as load_data
 
-        bib_text = Path(pkgrf('fmripost_aroma', 'data/boilerplate.bib')).read_text()
+        bib_text = load_data.readable('boilerplate.bib').read_text()
         citation_files['bib'].write_text(
             bib_text.replace(
                 'fMRIPost-AROMA <version>',

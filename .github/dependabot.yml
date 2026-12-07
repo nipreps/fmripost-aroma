@@ -3,16 +3,14 @@ updates:
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
-      interval: 'monthly'
+      interval: 'quarterly'
     groups:
-      actions-infrastructure:
+      # Bump the check and push pins together
+      pixi-lock-action:
         patterns:
-          - 'actions/*'
-  - package-ecosystem: 'pip'
-    directory: '/services/datalad'
-    schedule:
-      interval: 'monthly'
-    groups:
-      pipenv:
+          - 'nipreps/pixi-lock-action*'
+      actions:
         patterns:
           - '*'
+    cooldown:
+      default-days: 7

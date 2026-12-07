@@ -12,3 +12,6 @@ fmripost_aroma.egg-info/**/*
 fmripost_aroma.egg-info
 .eggs/**/*
 .eggs
+
+# pixi environments
+.pixi/
