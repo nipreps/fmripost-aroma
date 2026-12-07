@@ -92,3 +92,4 @@ _version.py
 
 # pixi environments
 .pixi/
+test-results.xml
