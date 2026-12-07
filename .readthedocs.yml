@@ -1,22 +1,22 @@
 version: 2
 
 build:
-  os: ubuntu-22.04
-  apt_packages:
-    - graphviz
+  os: ubuntu-lts-latest
   tools:
-    python: "3.13"
+    python: latest
   jobs:
     post_checkout:
       # Fetch full history, but don't fail if we already have it
       - git fetch --unshallow || true
+    create_environment:
+      - asdf plugin add pixi
+      - asdf install pixi 0.85.0
+      - asdf global pixi 0.85.0
+    install:
+      - pixi install -e docs --locked
+    build:
+      html:
+        - pixi run -e docs docs $READTHEDOCS_OUTPUT
 
 sphinx:
   configuration: docs/conf.py
-
-python:
-  install:
-    - method: pip
-      path: .
-      extra_requirements:
-        - doc
