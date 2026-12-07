@@ -38,9 +38,10 @@ jobs:
         environment: ['py313-pre', 'py314-pre', 'py315-pre']
 
     steps:
+      # No submodules: only the integration tests, deselected here, use the
+      # ds000005-fmriprep data on GIN, which intermittently refuses runners (HTTP 403)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
           fetch-depth: 0
           persist-credentials: false
       - name: Install the latest version of uv
