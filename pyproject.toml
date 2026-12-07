@@ -15,45 +15,39 @@ classifiers = [
   "Programming Language :: Python",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
+  "click",
+  "codecarbon >= 2",
   "fmriprep @ git+https://github.com/nipreps/fmriprep.git@master",
+  "h5py",
+  "matplotlib >= 3.10",
+  "nibabel >= 5.3",
+  "nilearn >= 0.12.1",
   "nipost[bids] >= 0.2",
   "nipype >= 1.12.0",
   "nireports",
   "nitransforms >= 25.0.1",
-  "niworkflows >= 1.14.4",
+  "niworkflows >= 1.17.0",
   "numpy >= 2.2",
+  "packaging >= 24.2",
+  "pandas >= 2.3",
+  "psutil >= 6.1",
   "pybids >= 0.21",
+  "pyyaml >= 6.0.2",
+  "requests >= 2.32.4",
+  "scipy >= 1.15",
   "sdcflows",
+  "seaborn",
+  # sentry-sdk 3.0 removed configure_scope, which cli/run.py uses
+  "sentry-sdk >= 2.0, < 3",
   "smriprep",
-  "typer",
+  "templateflow >= 25.0",
+  "toml >= 0.10",
+  "typer >= 0.4.1",
 ]
 dynamic = ["version"]
-
-[project.optional-dependencies]
-doc = [
-    "doctest-ignore-unicode",
-    "pydot >=1.2.3",
-    "pydotplus",
-    "recommonmark",
-    "sphinx >= 4.2.0",
-    "sphinx-argparse",
-    "sphinx-markdown-tables",
-    "sphinx_rtd_theme",
-    "sphinxcontrib-apidoc",
-    "sphinxcontrib-bibtex",
-    "svgutils",
-]
-test = [
-  "coverage",
-  "pytest",
-  "pytest-cov",
-  "pytest-env",
-]
-
-# Aliases
-all = ["fmripost_aroma[doc,test]"]
 
 [project.urls]
 Documentation = "https://github.com/nipreps/fmripost-aroma#readme"
@@ -62,6 +56,19 @@ Source = "https://github.com/nipreps/fmripost-aroma"
 
 [project.scripts]
 fmripost-aroma = "fmripost_aroma.cli.run:main"
+
+[dependency-groups]
+doc = [
+  "sphinx >= 9.2",
+  "sphinx-argparse >= 0.6.1",
+  "sphinx_rtd_theme >= 3.1",
+]
+test = [
+  "coverage >= 7.18",
+  "pytest >= 9.2",
+  "pytest-cov >= 7.1",
+  "pytest-env >= 1.9",
+]
 
 [tool.hatch.metadata]
 allow-direct-references = true
@@ -81,56 +88,81 @@ exclude = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/fmripost_aroma"]
 
-[tool.hatch.envs.default]
-dependencies = [
-  "pytest",
-  "pytest-cov",
-]
-[tool.hatch.envs.default.scripts]
-cov = "pytest --cov-report=term-missing --cov-config=pyproject.toml --cov=src/fmripost_aroma --cov=tests {args}"
-no-cov = "cov --no-cov {args}"
+[tool.pixi.workspace]
+channels = ["https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public", "conda-forge"]
+platforms = ["linux-64"]
 
-[tool.hatch.envs.type]
-detached = true
-dependencies = [
-  "mypy",
-  "nibabel",
-  "typer",
-  "pytest",
-]
+[tool.pixi.activation.env]
+FSLDIR = "$CONDA_PREFIX"
+FSLOUTPUTTYPE = "NIFTI_GZ"
 
-[tool.hatch.envs.type.scripts]
-check = "mypy . {args}"
+[tool.pixi.environments]
+default = ["production", "conda"]  # "bare-metal"
+dev = ["test", "conda", "dev"]
+min = ["test", "conda", "min"]
+docs = ["doc"]
+# CI
+py314 = ["test", "py314"]
 
-[tool.hatch.envs.style]
-detached = true
-dependencies = [
-  "black",
-  "isort",
-  "ruff",
-]
+[tool.pixi.pypi-dependencies]
+fmripost-aroma = { path = ".", editable = true }
+[tool.pixi.feature.production.pypi-dependencies]
+fmripost-aroma = { path = ".", editable = false }
 
-[tool.hatch.envs.style.scripts]
-fix = [
-  "black src/",
-  "ruff check --fix src/",
-  "isort src/",
-]
-check = [
-  "black --check --diff src/",
-  "ruff check --diff src/",
-  "isort --check --diff src/",
+[tool.pixi.feature.test.tasks]
+fetch-templates = "python scripts/fetch_templates.py"
+test = { cmd = "pytest --doctest-modules --cov fmripost_aroma --cov-report xml --junitxml=test-results.xml -v src/fmripost_aroma", depends-on = ["fetch-templates"] }
+
+[tool.pixi.feature.doc.dependencies]
+python = "3.14.*"  # h5py has no wheels for newer Pythons
+graphviz = ">=12.2"
+[tool.pixi.feature.doc.tasks.docs]
+cmd = "make -C docs html BUILDDIR={{ builddir }} SPHINXOPTS='{{ sphinxopts }}'"
+args = [
+  { arg = "builddir", default = "_build" },
+  { arg = "sphinxopts", default = "" },
 ]
 
-[[tool.hatch.envs.test.matrix]]
-python = ["38", "39", "310", "311"]
+[tool.pixi.feature.dev.dependencies]
+python = ">=3.15"
+
+[tool.pixi.feature.min]
+solve-strategy = "lowest-direct"
+[tool.pixi.feature.min.dependencies]
+python = "3.13.*"
+
+[tool.pixi.feature.py314.dependencies]
+python = "3.14.*"
+
+[tool.pixi.feature.conda.dependencies]
+# ICA-AROMA tools: FSL MELODIC, SUSAN, BET; ANTs
+ants = ">=2.6"
+fsl-bet2 = ">=2111"
+fsl-melodic = ">=2601"
+fsl-miscmaths = ">=2412"
+fsl-susan = ">=2111.0"
+# nipype workflow graphs; npm tools in the container (svgo, bids-validator);
+# git-annex for TemplateFlow users with DataLad superdatasets
+git-annex = { version = "*", build = "alldep*" }
+graphviz = ">=12.2"
+nodejs = ">=20"
+# Installed from conda; keep in sync with project.dependencies so the min
+# environment can resolve with lowest-direct
+h5py = "*"
+matplotlib = ">=3.10"
+nibabel = ">=5.3"
+numpy = ">=2.2"
+packaging = ">=24.2"
+pandas = ">=2.3"
+pyyaml = ">=6.0.2"
+scipy = ">=1.15"
+# Indirect dependencies, but built against numpy (SPEC 0 floors)
+scikit-image = ">=0.25"
+scikit-learn = ">=1.6"
 
 [tool.coverage.run]
 branch = true
 parallel = true
-omit = [
-  "src/fmripost_aroma/__about__.py",
-]
 
 [tool.coverage.report]
 exclude_lines = [
@@ -139,15 +171,11 @@ exclude_lines = [
   "if TYPE_CHECKING:",
 ]
 
-# Disable black
-[tool.black]
-exclude = ".*"
-
 [tool.ruff]
 line-length = 99
 
 [tool.ruff.lint]
-extend-select = [
+select = [
   "F",
   "E",
   "W",
@@ -185,18 +213,11 @@ inline-quotes = "single"
 
 [tool.ruff.lint.extend-per-file-ignores]
 "*/test_*.py" = ["S101"]
-"fmriprep/utils/debug.py" = ["A002", "T100"]
 "docs/conf.py" = ["A001"]
 "docs/sphinxext/github_link.py" = ["BLE001"]
 
 [tool.ruff.format]
 quote-style = "single"
-
-[tool.isort]
-profile = "black"
-multi_line_output = 3
-src_paths = ["isort", "test"]
-known_local_folder = ["fmripost_aroma"]
 
 [tool.pytest.ini_options]
 addopts = '-m "not integration"'
@@ -209,3 +230,47 @@ markers = [
 env = [
     "RUNNING_PYTEST = 1",
 ]
+
+[tool.codespell]
+skip = ".git,*.pdf,*.svg,*.html,dataset_description.json,*.bib,pixi.lock,*.ipynb"
+# te - TE
+# Weill - name
+# reson - Reson. abbreviation in citation
+ignore-words-list = "te,weill,reson"
+
+[tool.tox]
+requires = ["tox>=4.22", "tox-uv"]
+env_list = ["py313-pre", "py314-pre", "py315-pre"]
+skip_missing_interpreters = true
+
+[tool.tox.env_run_base]
+description = "Pytest with coverage against pre-release dependencies"
+pip_pre = true
+dependency_groups = ["test"]
+pass_env = [
+    "TEMPLATEFLOW_HOME",
+    # Pass user color preferences through
+    "PY_COLORS",
+    "FORCE_COLOR",
+    "NO_COLOR",
+    "CLICOLOR",
+    "CLICOLOR_FORCE",
+]
+commands_pre = [["python", "scripts/fetch_templates.py"]]
+commands = [[
+    "pytest",
+    "--doctest-modules",
+    "--cov",
+    "fmripost_aroma",
+    "--cov-report",
+    "xml",
+    "--junitxml=test-results.xml",
+    "-v",
+    "src/fmripost_aroma",
+    { replace = "posargs", extend = true },
+]]
+
+[tool.tox.env_run_base.set_env]
+UV_INDEX = "https://pypi.anaconda.org/scientific-python-nightly-wheels/simple"
+UV_INDEX_STRATEGY = "unsafe-best-match"
+FSLOUTPUTTYPE = "NIFTI_GZ"

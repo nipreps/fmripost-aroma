@@ -13,23 +13,17 @@
 import os
 import sys
 
-from packaging import (
-    version as pver,  # Avoid distutils.LooseVersion which is deprecated
-)
-from sphinx import __version__ as sphinxversion
-
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 sys.path.append(os.path.abspath('sphinxext'))
-sys.path.insert(0, os.path.abspath('../wrapper'))
 
 from github_link import make_linkcode_resolve  # noqa: E402
 
 # -- General configuration ------------------------------------------------
 
 # If your documentation needs a minimal Sphinx version, state it here.
-needs_sphinx = '1.5.3'
+needs_sphinx = '9.2'
 
 # Add any Sphinx extension module names here, as strings. They can be
 # extensions coming with Sphinx (named "sphinx.ext.*") or your custom
@@ -38,7 +32,6 @@ extensions = [
     'sphinx.ext.autodoc',
     'sphinx.ext.doctest',
     'sphinx.ext.intersphinx',
-    'sphinx.ext.coverage',
     'sphinx.ext.mathjax',
     'sphinx.ext.linkcode',
     'sphinx.ext.napoleon',
@@ -51,22 +44,13 @@ autodoc_mock_imports = [
     'numpy',
     'nitime',
     'matplotlib',
+    'pandas',
+    'nilearn',
+    'seaborn',
 ]
-
-if pver.parse(sphinxversion) >= pver.parse('1.7.0'):
-    autodoc_mock_imports += [
-        'pandas',
-        'nilearn',
-        'seaborn',
-    ]
-
-# Add any paths that contain templates here, relative to this directory.
-templates_path = ['_templates']
 
 # Accept custom section names to be parsed for numpy-style docstrings
 # of parameters.
-# Requires pinning sphinxcontrib-napoleon to a specific commit while
-# https://github.com/sphinx-contrib/napoleon/pull/10 is merged.
 napoleon_use_param = False
 napoleon_custom_sections = [
     ('Inputs', 'Parameters'),
@@ -81,8 +65,8 @@ source_suffix = '.rst'
 # The encoding of source files.
 # source_encoding = "utf-8-sig"
 
-# The master toctree document.
-master_doc = 'index'
+# The root toctree document.
+root_doc = 'index'
 
 # General information about the project.
 project = 'fMRIPost-AROMA'
@@ -261,7 +245,7 @@ latex_elements = {
 # (source start file, target name, title,
 #  author, documentclass [howto, manual, or own class]).
 latex_documents = [
-    (master_doc, 'fmripost_aroma.tex', 'fMRIPost-AROMA Documentation', author, 'manual'),
+    (root_doc, 'fmripost_aroma.tex', 'fMRIPost-AROMA Documentation', author, 'manual'),
 ]
 
 # The name of an image file (relative to this directory) to place at the top of
@@ -289,7 +273,7 @@ latex_documents = [
 
 # One entry per manual page. List of tuples
 # (source start file, name, description, authors, manual section).
-man_pages = [(master_doc, 'fmripost-aroma', 'fMRIPost-AROMA Documentation', [author], 1)]
+man_pages = [(root_doc, 'fmripost-aroma', 'fMRIPost-AROMA Documentation', [author], 1)]
 
 # If true, show URL addresses after external links.
 # man_show_urls = False
@@ -302,7 +286,7 @@ man_pages = [(master_doc, 'fmripost-aroma', 'fMRIPost-AROMA Documentation', [aut
 #  dir menu entry, description, category)
 texinfo_documents = [
     (
-        master_doc,
+        root_doc,
         'fMRIPost-AROMA',
         'fMRIPost-AROMA Documentation',
         author,
@@ -333,18 +317,10 @@ linkcode_resolve = make_linkcode_resolve(
 # Example configuration for intersphinx: refer to the Python standard library.
 intersphinx_mapping = {
     'python': ('https://docs.python.org/3/', None),
-    'numpy': ('https://numpy.org/doc/stable/', None),
-    'scipy': ('https://docs.scipy.org/doc/scipy/', None),
-    'matplotlib': ('https://matplotlib.org/stable/', None),
     'bids': ('https://bids-standard.github.io/pybids/', None),
-    'nibabel': ('https://nipy.org/nibabel/', None),
     'nipype': ('https://nipype.readthedocs.io/en/latest/', None),
-    'niworkflows': ('https://www.nipreps.org/niworkflows/', None),
     'fmriprep': ('https://fmriprep.org/en/stable/', None),
-    'sdcflows': ('https://www.nipreps.org/sdcflows/', None),
-    'smriprep': ('https://www.nipreps.org/smriprep/', None),
     'templateflow': ('https://www.templateflow.org/python-client', None),
-    'tedana': ('https://tedana.readthedocs.io/en/latest/', None),
 }
 
 suppress_warnings = ['image.nonlocal_uri']

@@ -89,3 +89,7 @@ local_settings.py
 *.swp
 
 _version.py
+
+# pixi environments
+.pixi/
+test-results.xml
