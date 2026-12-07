@@ -321,6 +321,43 @@ def test_select_configs_keeps_every_match():
     ]
 
 
+RUN = {'subject': '01', 'session': 'pre', 'task': 'rest', 'acquisition': 'mb', 'run': 2}
+
+
+@pytest.mark.parametrize(
+    ('execution', 'expected'),
+    [
+        ({}, True),
+        ({'task_id': 'rest'}, True),
+        ({'task_id': 'nback'}, False),
+        ({'bids_filters': {'bold': {'task': 'rest'}}}, True),
+        ({'bids_filters': {'bold': {'task': ['nback', 'rest']}}}, True),
+        ({'bids_filters': {'bold': {'task': 'nback'}}}, False),
+        ({'bids_filters': {'bold': {'run': '02'}}}, True),
+        ({'bids_filters': {'bold': {'run': 2}}}, True),
+        ({'bids_filters': {'bold': {'run': [1, 3]}}}, False),
+        ({'bids_filters': {'bold': {'acquisition': 'sb'}}}, False),
+        ({'bids_filters': {'bold': {'session': 'pre'}}}, True),
+        ({'bids_filters': {'bold': {'session': 'post'}}}, False),
+        # The run has no reconstruction entity, so a filter on one excludes it
+        ({'bids_filters': {'bold': {'reconstruction': 'mag'}}}, False),
+        # Filters that cannot be evaluated never exclude a run
+        ({'bids_filters': {'bold': {'reconstruction': '<Query.NONE: 1>'}}}, True),
+        ({'bids_filters': {'bold': {'acquisition': ['<Query.ANY: 2>']}}}, True),
+        ({'bids_filters': {'bold': {'suffix': 'sbref'}}}, True),
+        ({'bids_filters': {'bold': {'subject': '02'}}}, True),
+        # Filters of other data types do not apply to the BOLD series
+        ({'bids_filters': {'fmap': {'acquisition': 'sb'}}}, True),
+        ({'bids_filters': {}}, True),
+    ],
+)
+def test_select_configs_run_filters(execution, expected):
+    configs = {'a': {'execution': {'processing_groups': ['sub-01_ses-pre'], **execution}}}
+    assert bool(select_fmriprep_configs(configs, '01', 'pre', entities=RUN)) is expected
+    # Without entities, only subject and session are matched
+    assert select_fmriprep_configs(configs, '01', 'pre') == configs
+
+
 # resolve_stc
 
 
@@ -691,3 +728,25 @@ def test_jacobian_configs_disagree(key):
 def test_jacobian_unknown_override():
     with pytest.raises(ValueError, match='Unknown Jacobian override'):
         resolve_jacobian('pepolar', override='maybe')
+
+
+def test_jacobian_estimator_methods_are_lazy():
+    configs = {'a': _toml(force=['fmap-jacobian'])}
+    decision = resolve_jacobian('pepolar', estimator_methods=_fail, fmriprep_configs=configs)
+    assert decision.apply
+
+    calls = []
+
+    def _methods():
+        calls.append(True)
+        return METHODS
+
+    decision = resolve_jacobian(
+        'pepolar', estimator_methods=_methods, fmriprep_configs={'a': _toml()}
+    )
+    assert decision.apply
+    assert decision.source == 'estimator'
+    assert calls == [True]
+
+    for override in ('on', 'off'):
+        resolve_jacobian('pepolar', estimator_methods=_fail, override=override)

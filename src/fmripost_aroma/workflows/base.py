@@ -127,7 +127,9 @@ def init_single_subject_wf(subject_id: str):
         -   Confounds file
         -   ICA-AROMA uses its own standard-space edge, CSF, and brain masks,
             so we don't need to worry about those.
-    5.  Use ``resampler`` to warp BOLD to MNI152NLin6Asym-2mm.
+    5.  Collect the BOLD series in MNI152NLin6Asym-2mm, or generate it from the raw
+        BOLD series with nipost, replaying fMRIPrep's slice-timing and fieldmap
+        corrections.
     6.  Convert motion parameters from confounds file to FSL format.
     7.  Run ICA-AROMA.
     8.  Warp BOLD to requested output spaces and denoise with ICA-AROMA.
@@ -284,7 +286,8 @@ def init_single_run_wf(bold_file):
     from nipype.interfaces import utility as niu
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
-    from fmripost_aroma.utils.collect import PROCESSING_SPACE, collect_run, reference_key
+    from fmripost_aroma.utils.collect import PROCESSING_SPACE, collect_run
+    from fmripost_aroma.utils.planning import plan_run
     from fmripost_aroma.workflows.aroma import init_denoise_wf, init_ica_aroma_wf
     from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
 
@@ -339,134 +342,40 @@ def init_single_run_wf(bold_file):
 
     mni6_buffer = pe.Node(niu.IdentityInterface(fields=['bold', 'bold_mask']), name='mni6_buffer')
 
-    mni6 = run_inputs.preproc.get(reference_key(*PROCESSING_SPACE), {})
+    # Collect the processing space from fMRIPrep, or generate it from the raw data.
+    # Other output spaces come later; plan_run already checks them.
+    plan = plan_run(
+        run_inputs,
+        [PROCESSING_SPACE],
+        has_raw_bold=bool(config.execution.derivatives),
+        force_resample=config.workflow.force_resample,
+    )
+    mni6 = plan.processing
     anat2mni6 = run_inputs.anat2std.get('MNI152NLin6Asym')
-    if 'bold' in mni6 and 'mask' in mni6:
+    if mni6.action == 'collect':
         workflow.__desc__ += """\
 Preprocessed BOLD series in MNI152NLin6Asym:res-2 space were collected for ICA-AROMA
 classification.
 """
-        mni6_buffer.inputs.bold = mni6['bold']
-        mni6_buffer.inputs.bold_mask = mni6['mask']
-
-    elif config.execution.derivatives:
-        # Resample to MNI152NLin6Asym:res-2, for ICA-AROMA classification
-        missing = [
-            name
-            for name, value in (
-                ('head-motion transforms', run_inputs.hmc),
-                ('coregistration transforms', run_inputs.coreg_chain),
-                ('anatomical-to-MNI152NLin6Asym transform', anat2mni6),
-                ('boldref-space brain mask', run_inputs.bold_mask),
-            )
-            if not value
-        ]
-        if missing:
-            raise ValueError(
-                f'Cannot resample {bold_file} to MNI152NLin6Asym:res-2 for ICA-AROMA. '
-                f'Missing from the derivatives: {", ".join(missing)}.'
-            )
-
-        if len(run_inputs.coreg_chain) > 1:
-            raise NotImplementedError(
-                'Resampling BOLD data coregistered via a session- or subject-level '
-                f'BOLD reference is not supported yet: {run_inputs.coreg_chain}'
-            )
-
-        [boldref2anat] = run_inputs.coreg_chain
-        from fmriprep.workflows.bold.apply import init_bold_volumetric_resample_wf
-        from fmriprep.workflows.bold.stc import init_bold_stc_wf
-        from niworkflows.interfaces.header import ValidateImage
-        from templateflow.api import get as get_template
-
-        from fmripost_aroma.interfaces.misc import ApplyTransforms
-
-        workflow.__desc__ += """\
-Raw BOLD series were resampled to MNI152NLin6Asym:res-2, for ICA-AROMA classification.
-"""
-
-        validate_bold = pe.Node(
-            ValidateImage(in_file=bold_file),
-            name='validate_bold',
-        )
-
-        stc_buffer = pe.Node(
-            niu.IdentityInterface(fields=['bold_file']),
-            name='stc_buffer',
-        )
-        run_stc = ('SliceTiming' in bold_metadata) and 'slicetiming' not in config.workflow.ignore
-        if run_stc:
-            bold_stc_wf = init_bold_stc_wf(
-                mem_gb=mem_gb,
-                metadata=bold_metadata,
-                name='bold_stc_wf',
-            )
-            bold_stc_wf.inputs.inputnode.skip_vols = skip_vols
-            workflow.connect([
-                (validate_bold, bold_stc_wf, [('out_file', 'inputnode.bold_file')]),
-                (bold_stc_wf, stc_buffer, [('outputnode.stc_file', 'bold_file')]),
-            ])  # fmt:skip
-        else:
-            workflow.connect([(validate_bold, stc_buffer, [('out_file', 'bold_file')])])
-
-        mni6_mask = str(
-            get_template(
-                'MNI152NLin6Asym',
-                resolution=2,
-                desc='brain',
-                suffix='mask',
-                extension=['.nii', '.nii.gz'],
-            )
-        )
-
-        bold_MNI6_wf = init_bold_volumetric_resample_wf(
+        mni6_buffer.inputs.bold = mni6.bold
+        mni6_buffer.inputs.bold_mask = mni6.mask
+    else:
+        bold_resample_wf = _init_generate_wf(
+            bold_file=bold_file,
             metadata=bold_metadata,
-            fieldmap_id=None,  # XXX: Ignoring the field map for now
+            run_inputs=run_inputs,
+            plan=mni6,
+            fmriprep_dirs=fmriprep_dirs,
             omp_nthreads=omp_nthreads,
-            mem_gb=mem_gb,
-            jacobian='fmap-jacobian' not in config.workflow.ignore,
             name='bold_MNI6_wf',
         )
-        bold_MNI6_wf.inputs.inputnode.motion_xfm = run_inputs.hmc
-        # XXX: Ignoring the field map for now (fieldmap_id=None above)
-        bold_MNI6_wf.inputs.inputnode.boldref2fmap_xfm = None
-        bold_MNI6_wf.inputs.inputnode.boldref2anat_xfm = boldref2anat
-        bold_MNI6_wf.inputs.inputnode.anat2std_xfm = anat2mni6
-        bold_MNI6_wf.inputs.inputnode.resolution = '02'
-        # use mask as boldref?
-        bold_MNI6_wf.inputs.inputnode.bold_ref_file = run_inputs.bold_mask
-        bold_MNI6_wf.inputs.inputnode.target_mask = mni6_mask
-        bold_MNI6_wf.inputs.inputnode.target_ref_file = mni6_mask
-
+        workflow.__desc__ += bold_resample_wf.__desc__
         workflow.connect([
-            # Resample BOLD to MNI152NLin6Asym, may duplicate bold_std_wf above
-            # XXX: Ignoring the field map for now
-            # (inputnode, bold_MNI6_wf, [
-            #     ('fmap_ref', 'inputnode.fmap_ref'),
-            #     ('fmap_coeff', 'inputnode.fmap_coeff'),
-            #     ('fmap_id', 'inputnode.fmap_id'),
-            # ]),
-            (stc_buffer, bold_MNI6_wf, [('bold_file', 'inputnode.bold_file')]),
-            (bold_MNI6_wf, mni6_buffer, [('outputnode.bold_file', 'bold')]),
+            (bold_resample_wf, mni6_buffer, [
+                ('outputnode.bold', 'bold'),
+                ('outputnode.bold_mask', 'bold_mask'),
+            ]),
         ])  # fmt:skip
-
-        # Warp the mask as well
-        mask_to_mni6 = pe.Node(
-            ApplyTransforms(
-                interpolation='GenericLabel',
-                input_image=run_inputs.bold_mask,
-                reference_image=mni6_mask,
-                transforms=[anat2mni6, boldref2anat],
-            ),
-            name='mask_to_mni6',
-        )
-        workflow.connect([(mask_to_mni6, mni6_buffer, [('output_image', 'bold_mask')])])
-
-    else:
-        raise ValueError(
-            f'No BOLD series in MNI152NLin6Asym:res-2 (with a brain mask) found for {bold_file}, '
-            'and no raw dataset to generate one from.'
-        )
 
     workflow.connect([
         (mni6_buffer, ica_aroma_wf, [
@@ -508,6 +417,124 @@ Raw BOLD series were resampled to MNI152NLin6Asym:res-2, for ICA-AROMA classific
             workflow.get_node(node).inputs.source_file = bold_file
 
     return workflow
+
+
+def _init_generate_wf(
+    *,
+    bold_file,
+    metadata,
+    run_inputs,
+    plan,
+    fmriprep_dirs,
+    omp_nthreads,
+    name,
+):
+    """Resolve how fMRIPrep processed a run, and build the workflow that replays it."""
+    from functools import partial
+
+    import nibabel as nb
+
+    from fmripost_aroma.interfaces.nipost import estimate_resample_mem_gb
+    from fmripost_aroma.utils import fmriprep_records as records
+    from fmripost_aroma.utils.planning import (
+        agreed_setting,
+        resolve_dummy_scans,
+        resolve_jacobian,
+        resolve_stc,
+    )
+    from fmripost_aroma.workflows.resampling import get_target_ref, init_bold_resample_wf
+
+    configs = records.find_fmriprep_configs(fmriprep_dirs, run_inputs.entities)
+    log = config.loggers.workflow
+    log.info(
+        f'fMRIPrep configurations of {Path(bold_file).name}: {", ".join(configs) or "none found"}'
+    )
+
+    stc = resolve_stc(
+        metadata,
+        preproc_sidecars=records.load_sidecars(run_inputs.preproc_sidecars),
+        fmriprep_configs=configs,
+        override=config.workflow.fmriprep_stc,
+        slice_time_ref=config.workflow.slice_time_ref,
+    )
+    log.info(
+        f'Slice-timing correction ({stc.source}): '
+        f'{f"tzero={stc.tzero}s" if stc.apply else "not applied"}'
+    )
+
+    stc_skip_vols = None
+    if stc.apply:
+        # Detection reads the whole series, so only run it when no record exists
+        dummy = resolve_dummy_scans(
+            fmriprep_configs=configs,
+            confounds_columns=records.read_confounds_columns(run_inputs.confounds),
+            detect=None
+            if run_inputs.confounds
+            else partial(records.detect_dummy_scans, bold_file),
+        )
+        stc_skip_vols = dummy.count
+        log.info(f'Dummy scans skipped by slice-timing correction ({dummy.source}): {dummy.count}')
+
+    jacobian = resolve_jacobian(
+        run_inputs.fmap_id,
+        estimator_methods=partial(
+            _estimator_methods,
+            run_inputs=run_inputs,
+            bold_file=bold_file,
+            configs=configs,
+        ),
+        fmriprep_configs=configs,
+        override=config.workflow.fmap_jacobian,
+    )
+    log.info(f'Jacobian modulation ({jacobian.source}): {jacobian.apply}')
+
+    target_ref = get_target_ref(plan)
+    mem_gb = estimate_resample_mem_gb(
+        nb.load(bold_file).shape,
+        nb.load(target_ref).shape,
+        fieldmap=bool(run_inputs.fmap_id),
+        jacobian=jacobian.apply,
+    )
+    return init_bold_resample_wf(
+        bold_file=bold_file,
+        metadata=metadata,
+        run_inputs=run_inputs,
+        plan=plan,
+        target_ref=target_ref,
+        stc=stc,
+        stc_skip_vols=stc_skip_vols,
+        jacobian=jacobian.apply,
+        fallback_trt=agreed_setting(configs, 'workflow', 'fallback_total_readout_time'),
+        omp_nthreads=omp_nthreads,
+        mem_gb=mem_gb,
+        name=name,
+    )
+
+
+def _estimator_methods(*, run_inputs, bold_file, configs):
+    """Find the method of the fieldmap estimator fMRIPrep applied to a run."""
+    from fmripost_aroma.utils import fmriprep_records as records
+
+    images = []
+    for value in run_inputs.fieldmap.values():
+        images += value if isinstance(value, list | tuple) else [value]
+
+    # RawSources of every derivative of the fieldmap (they share the estimator)
+    raw_sources = set()
+    for image in images:
+        sidecar = Path(str(image).removesuffix('.gz').removesuffix('.nii') + '.json')
+        if sidecar.exists():
+            raw_sources.update(json.loads(sidecar.read_text()).get('RawSources', []))
+
+    return records.fieldmap_estimator_methods(
+        config.execution.layout,
+        bold_file,
+        run_inputs.entities['subject'],
+        run_inputs.entities.get('session'),
+        configs,
+        fmap_id=run_inputs.fmap_id,
+        raw_sources=raw_sources,
+    )
 
 
 def _log_run_inputs(run_inputs):

@@ -545,8 +545,14 @@ class workflow(_Config):
     (positive = exact, negative = maximum)."""
     denoise_method = None
     """Denoising strategy to be used."""
-    ignore = None
-    """Ignore particular steps for *fMRIPost-AROMA*."""
+    force_resample = False
+    """Generate every output from the raw BOLD series, even those fMRIPrep wrote."""
+    fmriprep_stc = 'auto'
+    """Whether fMRIPrep slice-timing corrected the data: ``auto`` (read fMRIPrep's
+    records), ``on`` or ``off``."""
+    fmap_jacobian = 'auto'
+    """Whether fMRIPrep modulated fieldmap correction by the Jacobian: ``auto`` (read
+    fMRIPrep's records), ``on`` or ``off``."""
     cifti_output = None
     """Generate HCP Grayordinates, accepts either ``'91k'`` (default) or ``'170k'``."""
     dummy_scans = None
