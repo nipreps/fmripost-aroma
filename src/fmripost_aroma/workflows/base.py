@@ -29,17 +29,17 @@ fMRIPost AROMA workflows
 
 """
 
-import os
+import json
 import sys
-from collections import defaultdict
 from copy import deepcopy
+from pathlib import Path
 
 import yaml
 from nipype.pipeline import engine as pe
 from packaging.version import Version
 
 from fmripost_aroma import config
-from fmripost_aroma.utils.utils import _get_wf_name, update_dict
+from fmripost_aroma.utils.utils import _get_wf_name
 
 
 def init_fmripost_aroma_wf():
@@ -133,14 +133,13 @@ def init_single_subject_wf(subject_id: str):
     8.  Warp BOLD to requested output spaces and denoise with ICA-AROMA.
 
     """
-    from bids.utils import listify
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
     from niworkflows.interfaces.bids import BIDSInfo
     from niworkflows.interfaces.nilearn import NILEARN_VERSION
 
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
     from fmripost_aroma.interfaces.reportlets import AboutSummary, SubjectSummary
-    from fmripost_aroma.utils.bids import collect_derivatives
+    from fmripost_aroma.utils.collect import collect_runs
 
     spaces = config.workflow.spaces
 
@@ -173,37 +172,33 @@ It is released under the [CC0]\
 ### References
 
 """
-    entities = config.execution.bids_filters or {}
-    entities['subject'] = subject_id
+    entities = {**(config.execution.bids_filters or {}), 'subject': subject_id}
 
     if config.execution.derivatives:
-        # Raw dataset + derivatives dataset
+        # Raw dataset + derivatives dataset: one run per raw BOLD series
         config.loggers.workflow.info('Raw+derivatives workflow mode enabled')
-        subject_data = collect_derivatives(
-            raw_dataset=config.execution.layout,
-            derivatives_dataset=None,
-            entities=entities,
-            fieldmap_id=None,
-            allow_multiple=True,
-            spaces=None,
+        bold_files = config.execution.layout.get(
+            return_type='file',
+            **{
+                **entities,
+                'datatype': 'func',
+                'echo': None,
+                'part': ['mag', None],
+                'suffix': 'bold',
+                'extension': ['.nii.gz', '.nii'],
+            },
         )
-        subject_data['bold'] = listify(subject_data['bold_raw'])
     else:
-        # Derivatives dataset only
+        # Derivatives dataset only: one run per BOLD series in the processing space
         config.loggers.workflow.info('Derivatives-only workflow mode enabled')
-        subject_data = collect_derivatives(
-            raw_dataset=None,
-            derivatives_dataset=config.execution.layout,
-            entities=entities,
-            fieldmap_id=None,
-            allow_multiple=True,
-            spaces=None,
+        bold_files = collect_runs(
+            subject_id,
+            fmriprep_dir=config.execution.bids_dir,
+            filters=entities,
         )
-        # Patch standard-space BOLD files into 'bold' key
-        subject_data['bold'] = listify(subject_data['bold_mni152nlin6asym'])
 
     # Make sure we always go through these two checks
-    if not subject_data['bold']:
+    if not bold_files:
         task_id = config.execution.task_id
         raise RuntimeError(
             f'No BOLD images found for participant {subject_id} and '
@@ -213,21 +208,21 @@ It is released under the [CC0]\
         )
 
     config.loggers.workflow.info(
-        f'Collected subject data:\n{yaml.dump(subject_data, default_flow_style=False, indent=4)}',
+        f'Collected BOLD runs:\n{yaml.dump(bold_files, default_flow_style=False, indent=4)}',
     )
 
     bids_info = pe.Node(
         BIDSInfo(
             bids_dir=config.execution.bids_dir,
             bids_validate=False,
-            in_file=subject_data['bold'][0],
+            in_file=bold_files[0],
         ),
         name='bids_info',
     )
 
     summary = pe.Node(
         SubjectSummary(
-            bold=subject_data['bold'],
+            bold=bold_files,
             std_spaces=spaces.get_spaces(nonstandard=False),
             nstd_spaces=spaces.get_spaces(standard=False),
         ),
@@ -244,7 +239,7 @@ It is released under the [CC0]\
 
     ds_report_summary = pe.Node(
         DerivativesDataSink(
-            source_file=subject_data['bold'][0],
+            source_file=bold_files[0],
             base_directory=config.execution.output_dir,
             desc='summary',
             datatype='figures',
@@ -256,7 +251,7 @@ It is released under the [CC0]\
 
     ds_report_about = pe.Node(
         DerivativesDataSink(
-            source_file=subject_data['bold'][0],
+            source_file=bold_files[0],
             base_directory=config.execution.output_dir,
             desc='about',
             datatype='figures',
@@ -271,12 +266,12 @@ It is released under the [CC0]\
     func_pre_desc = f"""
 Functional data postprocessing
 
-: For each of the {len(subject_data['bold'])} BOLD runs found per subject
+: For each of the {len(bold_files)} BOLD runs found per subject
 (across all tasks and sessions), the following postprocessing was performed.
 """
     workflow.__desc__ += func_pre_desc
 
-    for bold_file in subject_data['bold']:
+    for bold_file in bold_files:
         single_run_wf = init_single_run_wf(bold_file)
         workflow.add_nodes([single_run_wf])
 
@@ -289,7 +284,7 @@ def init_single_run_wf(bold_file):
     from nipype.interfaces import utility as niu
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
-    from fmripost_aroma.utils.bids import collect_derivatives, extract_entities
+    from fmripost_aroma.utils.collect import PROCESSING_SPACE, collect_run, reference_key
     from fmripost_aroma.workflows.aroma import init_denoise_wf, init_ica_aroma_wf
     from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
 
@@ -302,85 +297,83 @@ def init_single_run_wf(bold_file):
     bold_metadata = config.execution.layout.get_metadata(bold_file)
     mem_gb = estimate_bold_mem_usage(bold_file)[1]
 
-    entities = config.execution.bids_filters or {}
-    entities = {**entities, **extract_entities(bold_file)}
-
-    functional_cache = defaultdict(list, {})
     if config.execution.derivatives:
-        # Collect native-space derivatives and transforms
-        functional_cache = collect_derivatives(
-            raw_dataset=config.execution.layout,
-            derivatives_dataset=None,
-            entities=entities,
-            fieldmap_id=None,
-            allow_multiple=False,
-            spaces=None,
-        )
-        for deriv_dir in config.execution.derivatives.values():
-            functional_cache = update_dict(
-                functional_cache,
-                collect_derivatives(
-                    raw_dataset=None,
-                    derivatives_dataset=deriv_dir,
-                    entities=entities,
-                    fieldmap_id=None,
-                    allow_multiple=False,
-                    spaces=spaces,
-                ),
-            )
-
-        if not functional_cache['bold_confounds']:
-            if config.workflow.dummy_scans is None:
-                raise ValueError(
-                    'No confounds detected. '
-                    'Automatical dummy scan detection cannot be performed. '
-                    'Please set the `--dummy-scans` flag explicitly.'
-                )
-
-            # TODO: Calculate motion parameters from motion correction transform
-            raise ValueError('Motion parameters cannot be extracted from transforms yet.')
-
+        fmriprep_dirs = [Path(path) for path in config.execution.derivatives.values()]
     else:
-        # Collect MNI152NLin6Asym:res-2 derivatives
-        # Only derivatives dataset was passed in, so we expected standard-space derivatives
-        functional_cache.update(
-            collect_derivatives(
-                raw_dataset=None,
-                derivatives_dataset=config.execution.layout,
-                entities=entities,
-                fieldmap_id=None,
-                allow_multiple=False,
-                spaces=spaces,
-            ),
-        )
+        fmriprep_dirs = [Path(config.execution.bids_dir)]
 
-    config.loggers.workflow.info(
-        (
-            f'Collected run data for {os.path.basename(bold_file)}:\n'
-            f'{yaml.dump(functional_cache, default_flow_style=False, indent=4)}'
-        ),
+    run_inputs = collect_run(
+        bold_file,
+        fmriprep_dirs=fmriprep_dirs,
+        references=[(ref.space, ref.spec) for ref in spaces.references if ref.dim == 3],
+        filters=config.execution.bids_filters,
     )
+    _log_run_inputs(run_inputs)
 
-    if config.workflow.dummy_scans is not None:
-        skip_vols = config.workflow.dummy_scans
-    else:
-        if not functional_cache['bold_confounds']:
+    if config.execution.derivatives and not run_inputs.confounds:
+        if config.workflow.dummy_scans is None:
             raise ValueError(
                 'No confounds detected. '
                 'Automatical dummy scan detection cannot be performed. '
                 'Please set the `--dummy-scans` flag explicitly.'
             )
-        skip_vols = get_nss(functional_cache['bold_confounds'])
+
+        # TODO: Calculate motion parameters from motion correction transform
+        raise ValueError('Motion parameters cannot be extracted from transforms yet.')
+
+    if config.workflow.dummy_scans is not None:
+        skip_vols = config.workflow.dummy_scans
+    else:
+        if not run_inputs.confounds:
+            raise ValueError(
+                'No confounds detected. '
+                'Automatical dummy scan detection cannot be performed. '
+                'Please set the `--dummy-scans` flag explicitly.'
+            )
+        skip_vols = get_nss(run_inputs.confounds)
 
     # Run ICA-AROMA
     ica_aroma_wf = init_ica_aroma_wf(bold_file=bold_file, metadata=bold_metadata, mem_gb=mem_gb)
-    ica_aroma_wf.inputs.inputnode.confounds = functional_cache['bold_confounds']
+    ica_aroma_wf.inputs.inputnode.confounds = run_inputs.confounds
     ica_aroma_wf.inputs.inputnode.skip_vols = skip_vols
 
     mni6_buffer = pe.Node(niu.IdentityInterface(fields=['bold', 'bold_mask']), name='mni6_buffer')
 
-    if ('bold_mni152nlin6asym' not in functional_cache) and ('bold_raw' in functional_cache):
+    mni6 = run_inputs.preproc.get(reference_key(*PROCESSING_SPACE), {})
+    anat2mni6 = run_inputs.anat2std.get('MNI152NLin6Asym')
+    if 'bold' in mni6 and 'mask' in mni6:
+        workflow.__desc__ += """\
+Preprocessed BOLD series in MNI152NLin6Asym:res-2 space were collected for ICA-AROMA
+classification.
+"""
+        mni6_buffer.inputs.bold = mni6['bold']
+        mni6_buffer.inputs.bold_mask = mni6['mask']
+
+    elif config.execution.derivatives:
         # Resample to MNI152NLin6Asym:res-2, for ICA-AROMA classification
+        missing = [
+            name
+            for name, value in (
+                ('head-motion transforms', run_inputs.hmc),
+                ('coregistration transforms', run_inputs.coreg_chain),
+                ('anatomical-to-MNI152NLin6Asym transform', anat2mni6),
+                ('boldref-space brain mask', run_inputs.bold_mask),
+            )
+            if not value
+        ]
+        if missing:
+            raise ValueError(
+                f'Cannot resample {bold_file} to MNI152NLin6Asym:res-2 for ICA-AROMA. '
+                f'Missing from the derivatives: {", ".join(missing)}.'
+            )
+
+        if len(run_inputs.coreg_chain) > 1:
+            raise NotImplementedError(
+                'Resampling BOLD data coregistered via a session- or subject-level '
+                f'BOLD reference is not supported yet: {run_inputs.coreg_chain}'
+            )
+
+        [boldref2anat] = run_inputs.coreg_chain
         from fmriprep.workflows.bold.apply import init_bold_volumetric_resample_wf
         from fmriprep.workflows.bold.stc import init_bold_stc_wf
         from niworkflows.interfaces.header import ValidateImage
@@ -393,7 +386,7 @@ Raw BOLD series were resampled to MNI152NLin6Asym:res-2, for ICA-AROMA classific
 """
 
         validate_bold = pe.Node(
-            ValidateImage(in_file=functional_cache['bold_raw']),
+            ValidateImage(in_file=bold_file),
             name='validate_bold',
         )
 
@@ -434,13 +427,14 @@ Raw BOLD series were resampled to MNI152NLin6Asym:res-2, for ICA-AROMA classific
             jacobian='fmap-jacobian' not in config.workflow.ignore,
             name='bold_MNI6_wf',
         )
-        bold_MNI6_wf.inputs.inputnode.motion_xfm = functional_cache['bold_hmc']
-        bold_MNI6_wf.inputs.inputnode.boldref2fmap_xfm = functional_cache['boldref2fmap']
-        bold_MNI6_wf.inputs.inputnode.boldref2anat_xfm = functional_cache['boldref2anat']
-        bold_MNI6_wf.inputs.inputnode.anat2std_xfm = functional_cache['anat2mni152nlin6asym']
+        bold_MNI6_wf.inputs.inputnode.motion_xfm = run_inputs.hmc
+        # XXX: Ignoring the field map for now (fieldmap_id=None above)
+        bold_MNI6_wf.inputs.inputnode.boldref2fmap_xfm = None
+        bold_MNI6_wf.inputs.inputnode.boldref2anat_xfm = boldref2anat
+        bold_MNI6_wf.inputs.inputnode.anat2std_xfm = anat2mni6
         bold_MNI6_wf.inputs.inputnode.resolution = '02'
         # use mask as boldref?
-        bold_MNI6_wf.inputs.inputnode.bold_ref_file = functional_cache['bold_mask_native']
+        bold_MNI6_wf.inputs.inputnode.bold_ref_file = run_inputs.bold_mask
         bold_MNI6_wf.inputs.inputnode.target_mask = mni6_mask
         bold_MNI6_wf.inputs.inputnode.target_ref_file = mni6_mask
 
@@ -460,27 +454,19 @@ Raw BOLD series were resampled to MNI152NLin6Asym:res-2, for ICA-AROMA classific
         mask_to_mni6 = pe.Node(
             ApplyTransforms(
                 interpolation='GenericLabel',
-                input_image=functional_cache['bold_mask_native'],
+                input_image=run_inputs.bold_mask,
                 reference_image=mni6_mask,
-                transforms=[
-                    functional_cache['anat2mni152nlin6asym'],
-                    functional_cache['boldref2anat'],
-                ],
+                transforms=[anat2mni6, boldref2anat],
             ),
             name='mask_to_mni6',
         )
         workflow.connect([(mask_to_mni6, mni6_buffer, [('output_image', 'bold_mask')])])
 
-    elif 'bold_mni152nlin6asym' in functional_cache:
-        workflow.__desc__ += """\
-Preprocessed BOLD series in MNI152NLin6Asym:res-2 space were collected for ICA-AROMA
-classification.
-"""
-        mni6_buffer.inputs.bold = functional_cache['bold_mni152nlin6asym']
-        mni6_buffer.inputs.bold_mask = functional_cache['bold_mask_mni152nlin6asym']
-
     else:
-        raise ValueError('No valid BOLD series found for ICA-AROMA classification.')
+        raise ValueError(
+            f'No BOLD series in MNI152NLin6Asym:res-2 (with a brain mask) found for {bold_file}, '
+            'and no raw dataset to generate one from.'
+        )
 
     workflow.connect([
         (mni6_buffer, ica_aroma_wf, [
@@ -492,8 +478,8 @@ classification.
     # Generate reportlets
     func_fit_reports_wf = init_func_fit_reports_wf(output_dir=config.execution.output_dir)
     func_fit_reports_wf.inputs.inputnode.source_file = bold_file
-    func_fit_reports_wf.inputs.inputnode.anat2std_xfm = functional_cache['anat2mni152nlin6asym']
-    func_fit_reports_wf.inputs.inputnode.anat_dseg = functional_cache['anat_dseg']
+    func_fit_reports_wf.inputs.inputnode.anat2std_xfm = anat2mni6
+    func_fit_reports_wf.inputs.inputnode.anat_dseg = run_inputs.anat.get('dseg')
     workflow.connect([(mni6_buffer, func_fit_reports_wf, [('bold', 'inputnode.bold_mni6')])])
 
     if config.workflow.denoise_method:
@@ -502,7 +488,7 @@ classification.
         denoise_wf.inputs.inputnode.skip_vols = skip_vols
         denoise_wf.inputs.inputnode.space = 'MNI152NLin6Asym'
         denoise_wf.inputs.inputnode.res = '2'
-        denoise_wf.inputs.inputnode.confounds_file = functional_cache['bold_confounds']
+        denoise_wf.inputs.inputnode.confounds_file = run_inputs.confounds
 
         workflow.connect([
             (mni6_buffer, denoise_wf, [
@@ -522,6 +508,25 @@ classification.
             workflow.get_node(node).inputs.source_file = bold_file
 
     return workflow
+
+
+def _log_run_inputs(run_inputs):
+    """Log the derivatives collected for a run, and save them in the log directory."""
+    collected = run_inputs.as_dict()
+    config.loggers.workflow.info(
+        f'Collected run data for {Path(run_inputs.bold_file).name}:\n'
+        f'{yaml.dump(collected, default_flow_style=False, indent=4)}'
+    )
+
+    log_dir = (
+        config.execution.output_dir
+        / f'sub-{run_inputs.entities["subject"]}'
+        / 'log'
+        / config.execution.run_uuid
+    )
+    log_dir.mkdir(exist_ok=True, parents=True)
+    out_file = log_dir / f'{_get_wf_name(run_inputs.bold_file, "run_inputs")}.json'
+    out_file.write_text(json.dumps(collected, indent=2, sort_keys=True))
 
 
 def _prefix(subid):

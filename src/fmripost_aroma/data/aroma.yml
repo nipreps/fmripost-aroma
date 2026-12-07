@@ -1,0 +1,92 @@
+# nipost spec for the fMRIPrep derivatives fMRIPost-AROMA collects beyond nipost's
+# bundled "func" and "fmap" specs. See fmripost_aroma.utils.collect.
+#
+# Entity names follow niworkflows' nipreps.json, which nipost uses to index datasets:
+# "resolution" (not "res"), and "cohort" is an integer.
+
+# The runs to process in derivatives-only mode: preprocessed BOLD in the space
+# ICA-AROMA requires.
+runs:
+  queries:
+    preproc_mni6:
+      entities:
+        - datatype: func
+          echo: null
+          space: MNI152NLin6Asym
+          resolution: ["2", "02"]
+          desc: preproc
+          suffix: bold
+          extension: [.nii.gz, .nii]
+      multi: true
+
+# Run-level derivatives
+func:
+  queries:
+    confounds:
+      entities:
+        - datatype: func
+          space: null
+          desc: confounds
+          suffix: timeseries
+          extension: .tsv
+    # Brain mask in the space of the coregistration BOLD reference
+    bold_mask:
+      entities:
+        - datatype: func
+          space: run
+          desc: brain
+          suffix: mask
+          extension: [.nii.gz, .nii]
+        - datatype: func
+          space: null
+          desc: brain
+          suffix: mask
+          extension: [.nii.gz, .nii]
+    # Sidecars of every preprocessed BOLD series of the run, in any space,
+    # which record whether fMRIPrep applied slice-timing correction
+    preproc_sidecars:
+      entities:
+        - datatype: func
+          desc: preproc
+          suffix: bold
+          extension: .json
+      multi: true
+
+# Anatomical-to-template transforms. nipost's bundled "anat" spec only matches
+# from-T1w, while fMRIPrep may also write from-anat or from-T2w.
+anat_transforms:
+  per: space
+  queries:
+    forward:
+      entities:
+        - datatype: anat
+          from: [anat, T1w, T2w]
+          to: "{space}"
+          mode: image
+          suffix: xfm
+
+# Preprocessed BOLD and its brain mask in one output space.
+# Collected once per complete reference, since each binds its own space,
+# resolution, and cohort. "res" and "res_alt" are the zero-padded and unpadded
+# spellings of the same resolution label (e.g., "2" and "02").
+space:
+  queries:
+    bold:
+      entities:
+        - datatype: func
+          echo: null
+          space: "{space}"
+          resolution: ["{res}", "{res_alt}"]
+          cohort: "{cohort}"
+          desc: preproc
+          suffix: bold
+          extension: [.nii.gz, .nii]
+    mask:
+      entities:
+        - datatype: func
+          space: "{space}"
+          resolution: ["{res}", "{res_alt}"]
+          cohort: "{cohort}"
+          desc: brain
+          suffix: mask
+          extension: [.nii.gz, .nii]
