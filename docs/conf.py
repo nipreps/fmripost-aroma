@@ -317,18 +317,10 @@ linkcode_resolve = make_linkcode_resolve(
 # Example configuration for intersphinx: refer to the Python standard library.
 intersphinx_mapping = {
     'python': ('https://docs.python.org/3/', None),
-    'numpy': ('https://numpy.org/doc/stable/', None),
-    'scipy': ('https://docs.scipy.org/doc/scipy/', None),
-    'matplotlib': ('https://matplotlib.org/stable/', None),
     'bids': ('https://bids-standard.github.io/pybids/', None),
-    'nibabel': ('https://nipy.org/nibabel/', None),
     'nipype': ('https://nipype.readthedocs.io/en/latest/', None),
-    'niworkflows': ('https://www.nipreps.org/niworkflows/', None),
     'fmriprep': ('https://fmriprep.org/en/stable/', None),
-    'sdcflows': ('https://www.nipreps.org/sdcflows/', None),
-    'smriprep': ('https://www.nipreps.org/smriprep/', None),
     'templateflow': ('https://www.templateflow.org/python-client', None),
-    'tedana': ('https://tedana.readthedocs.io/en/latest/', None),
 }
 
 suppress_warnings = ['image.nonlocal_uri']
