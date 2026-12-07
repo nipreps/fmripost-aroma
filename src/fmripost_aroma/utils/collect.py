@@ -1,0 +1,437 @@
+"""Collect fMRIPrep derivatives with nipost.
+
+.. autofunction:: collect_runs
+.. autofunction:: collect_run
+.. autoclass:: RunInputs
+
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from collections.abc import Iterable, Sequence
+from functools import cache
+from pathlib import Path
+
+from bids.layout import parse_file_entities
+from nipost.bids import collect_derivatives, collect_fieldmaps, load_spec, sanitize_space
+
+from fmripost_aroma.data import load as load_data
+
+#: Entities that identify a BOLD run, named as in niworkflows' nipreps.json.
+#: Other entities of the run's file (e.g., ``space``, ``desc``) must not filter
+#: queries for the run's other derivatives.
+RUN_ENTITIES = (
+    'subject',
+    'session',
+    'task',
+    'acquisition',
+    'ceagent',
+    'reconstruction',
+    'direction',
+    'run',
+)
+
+#: The space ICA-AROMA runs in
+PROCESSING_SPACE = ('MNI152NLin6Asym', {'res': '2'})
+
+#: Coregistration chains fMRIPrep may write, depending on ``--bold-coreg-level``
+COREG_CHAINS = (
+    ('run2anat',),
+    ('run2session', 'session2anat'),
+    ('run2subject', 'subject2anat'),
+)
+
+#: Nonstandard spaces whose BOLD outputs carry no ``space`` entity
+_NO_SPACE_ENTITY = ('func', 'bold', 'boldref', 'run')
+
+
+@dataclasses.dataclass(frozen=True)
+class RunInputs:
+    """Derivatives of one BOLD run, collected from one or more fMRIPrep datasets.
+
+    Missing items are ``None`` (or empty containers).
+    """
+
+    #: The file that identifies the run: raw BOLD, or preprocessed BOLD in
+    #: derivatives-only mode
+    bold_file: str
+    #: Run-identifying entities, named as in nipreps.json
+    entities: dict
+    #: Head-motion correction transforms (orig -> run boldref)
+    hmc: str | None = None
+    #: Transforms from the run boldref to the anatomical reference, in order
+    coreg_chain: tuple[str, ...] | None = None
+    #: BOLD references from nipost's ``func`` spec (``hmc``, ``run``, ...)
+    boldrefs: dict = dataclasses.field(default_factory=dict)
+    #: The fieldmap that applies to the run, if any
+    fmap_id: str | None = None
+    #: Transform from the run boldref to the fieldmap
+    run2fmap: str | None = None
+    #: The fieldmap's derivatives (``fieldmap``, ``coeffs``, ``magnitude``)
+    fieldmap: dict = dataclasses.field(default_factory=dict)
+    #: fMRIPrep confounds
+    confounds: str | None = None
+    #: Brain mask in the space of the coregistration boldref
+    bold_mask: str | None = None
+    #: Sidecars of every preprocessed BOLD series of the run
+    preproc_sidecars: tuple[str, ...] = ()
+    #: Preprocessed BOLD and mask per output reference (see :func:`reference_key`)
+    preproc: dict = dataclasses.field(default_factory=dict)
+    #: Anatomical-to-template transforms, keyed by template (cohort-sanitized)
+    anat2std: dict = dataclasses.field(default_factory=dict)
+    #: Anatomical images from nipost's ``anat`` spec (``dseg``, ``t1w_preproc``, ...)
+    anat: dict = dataclasses.field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        """Return a JSON-compatible dictionary (tuples become lists), for logging."""
+        return json.loads(json.dumps(dataclasses.asdict(self)))
+
+
+@cache
+def _aroma_spec() -> dict:
+    return load_spec(load_data('aroma.yml'))
+
+
+@cache
+def _nipost_spec(name: str) -> dict:
+    return load_spec(name)
+
+
+def reference_key(space: str, spec: dict) -> str:
+    """Return a unique, readable key for an output reference.
+
+    Examples
+    --------
+    >>> reference_key('MNI152NLin6Asym', {'res': '2'})
+    'MNI152NLin6Asym:res-2'
+    >>> reference_key('MNIPediatricAsym', {'res': '2', 'cohort': '1'})
+    'MNIPediatricAsym:cohort-1:res-2'
+    >>> reference_key('T1w', {})
+    'T1w'
+
+    """
+    return ''.join([space, *(f':{key}-{value}' for key, value in sorted(spec.items()))])
+
+
+def template_key(space: str, spec: dict) -> str:
+    """Return the ``to`` entity of an anatomical-to-template transform.
+
+    Examples
+    --------
+    >>> template_key('MNI152NLin6Asym', {'res': '2'})
+    'MNI152NLin6Asym'
+    >>> template_key('MNIPediatricAsym', {'res': '2', 'cohort': '1'})
+    'MNIPediatricAsym+1'
+
+    """
+    cohort = spec.get('cohort')
+    return sanitize_space(f'{space}:cohort-{cohort}' if cohort is not None else space)
+
+
+def run_entities(bold_file: str | Path, filters: dict | None = None) -> dict:
+    """Return the entities that identify the run of ``bold_file``.
+
+    Examples
+    --------
+    >>> run_entities(
+    ...     'sub-01/ses-1/func/sub-01_ses-1_task-rest_run-2_space-MNI152NLin6Asym_'
+    ...     'res-2_desc-preproc_bold.nii.gz'
+    ... )
+    {'subject': '01', 'session': '1', 'task': 'rest', 'run': 2}
+
+    """
+    entities = {key: value for key, value in (filters or {}).items() if key in RUN_ENTITIES}
+    parsed = parse_file_entities(str(bold_file))
+    entities.update({key: parsed[key] for key in RUN_ENTITIES if key in parsed})
+    if 'subject' not in entities:
+        # PyBIDS only parses the subject after a path separator (sub-<label>/...)
+        raise ValueError(f'Cannot determine the subject of {bold_file}')
+    return entities
+
+
+def collect_runs(
+    subject: str,
+    *,
+    fmriprep_dir: Path,
+    filters: dict | None = None,
+) -> list[str]:
+    """List the preprocessed BOLD runs of a subject in ICA-AROMA's processing space.
+
+    This is how runs are found in derivatives-only mode.
+    """
+    entities = {key: value for key, value in (filters or {}).items() if key in RUN_ENTITIES}
+    entities['subject'] = subject
+    spec = _aroma_spec()
+    found = collect_derivatives(
+        Path(fmriprep_dir),
+        spec={'runs': spec['runs']},
+        entities=entities,
+    )
+    return found['runs'].get('preproc_mni6', [])
+
+
+def collect_run(
+    bold_file: str | Path,
+    *,
+    fmriprep_dirs: Sequence[Path],
+    references: Iterable[tuple[str, dict]] = (),
+    filters: dict | None = None,
+) -> RunInputs:
+    """Collect the fMRIPrep derivatives of one BOLD run.
+
+    Parameters
+    ----------
+    bold_file
+        A file identifying the run: raw BOLD, or a preprocessed BOLD series.
+    fmriprep_dirs
+        fMRIPrep derivatives datasets, searched in order. Each item of
+        :class:`RunInputs` may come from any of them, but finding different
+        files for the same item in two datasets is an error.
+    references
+        Output references as ``(space, spec)`` pairs, e.g.,
+        ``('MNI152NLin6Asym', {'res': '2'})``. The processing space
+        (:data:`PROCESSING_SPACE`) is always collected.
+    filters
+        BIDS filters; only run-identifying entities are applied.
+
+    Raises
+    ------
+    ValueError
+        If a query matches more than one file, more than one fieldmap applies
+        to the run, more than one coregistration chain is present, or two
+        datasets provide different files for the same item.
+    """
+    entities = run_entities(bold_file, filters)
+    references = _unique_references([PROCESSING_SPACE, *references])
+
+    merged: dict = {}
+    for fmriprep_dir in fmriprep_dirs:
+        found = _collect_one(Path(fmriprep_dir), entities, references)
+        merged = _merge(merged, found, fmriprep_dir)
+
+    return RunInputs(bold_file=str(bold_file), entities=entities, **merged)
+
+
+def _unique_references(references: Iterable[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    out: dict[str, tuple[str, dict]] = {}
+    for space, spec in references:
+        out.setdefault(reference_key(space, spec), (space, dict(spec)))
+    return list(out.values())
+
+
+def _collect_one(fmriprep_dir: Path, entities: dict, references: list) -> dict:
+    """Collect every item of :class:`RunInputs` from one dataset, omitting missing ones."""
+    out: dict = {}
+    subject = entities['subject']
+    session = entities.get('session')
+
+    # Fieldmaps, at session or subject level
+    fmap_entities = {'subject': subject, 'session': [session, None] if session else None}
+    fmaps = collect_fieldmaps(fmriprep_dir, entities=fmap_entities)['fieldmaps']
+
+    # Run-level derivatives from nipost's func spec
+    func = collect_derivatives(
+        fmriprep_dir,
+        spec=_nipost_spec('func'),
+        entities=entities,
+        params={'fmapid': list(fmaps)},
+    )
+    transforms = func['transforms']
+    if 'hmc' in transforms:
+        out['hmc'] = transforms['hmc']
+
+    if func['boldrefs']:
+        out['boldrefs'] = func['boldrefs']
+
+    chains = [
+        tuple(transforms[key] for key in chain)
+        for chain in COREG_CHAINS
+        if all(key in transforms for key in chain)
+    ]
+    if len(chains) > 1:
+        raise ValueError(
+            f'More than one coregistration chain found for {entities} in {fmriprep_dir}: {chains}'
+        )
+    if chains:
+        out['coreg_chain'] = chains[0]
+
+    applied = {
+        fmap_id: found['run2fmap']
+        for fmap_id, found in func['fmap_transforms'].items()
+        if 'run2fmap' in found
+    }
+    if len(applied) > 1:
+        raise ValueError(
+            f'More than one fieldmap applies to {entities} in {fmriprep_dir}: {sorted(applied)}'
+        )
+    if applied:
+        [(fmap_id, run2fmap)] = applied.items()
+        out['fmap_id'] = fmap_id
+        out['run2fmap'] = run2fmap
+        out['fieldmap'] = fmaps[fmap_id]
+
+    # fMRIPost-AROMA's run-level derivatives
+    aroma = _aroma_spec()
+    extra = collect_derivatives(fmriprep_dir, spec={'func': aroma['func']}, entities=entities)
+    extra = extra['func']
+    if 'confounds' in extra:
+        out['confounds'] = extra['confounds']
+
+    if 'bold_mask' in extra:
+        out['bold_mask'] = extra['bold_mask']
+
+    if 'preproc_sidecars' in extra:
+        out['preproc_sidecars'] = tuple(extra['preproc_sidecars'])
+
+    # Preprocessed BOLD per output reference
+    preproc = {}
+    for space, spec in references:
+        found = collect_derivatives(
+            fmriprep_dir,
+            spec={'space': aroma['space']},
+            entities=entities,
+            params=_space_params(space, spec),
+        )['space']
+        if found:
+            preproc[reference_key(space, spec)] = found
+
+    if preproc:
+        out['preproc'] = preproc
+
+    # Anatomical derivatives
+    templates = sorted(
+        {template_key(space, spec) for space, spec in references if _is_template(space)}
+    )
+    out.update(_collect_anat(fmriprep_dir, subject, session, templates))
+    return out
+
+
+def _space_params(space: str, spec: dict) -> dict:
+    """Bind the placeholders of the ``space`` group for one reference.
+
+    Examples
+    --------
+    >>> _space_params('MNI152NLin6Asym', {'res': '2'})
+    {'space': 'MNI152NLin6Asym', 'res': '2', 'res_alt': '02', 'cohort': None}
+    >>> _space_params('MNIPediatricAsym', {'res': '02', 'cohort': '1'})
+    {'space': 'MNIPediatricAsym', 'res': '02', 'res_alt': '2', 'cohort': 1}
+    >>> _space_params('func', {})
+    {'space': None, 'res': None, 'res_alt': None, 'cohort': None}
+
+    """
+    res = spec.get('res')
+    res_alt = None
+    if res is not None:
+        res = str(res)
+        if res.startswith('0'):
+            res_alt = res.lstrip('0') or '0'
+        else:
+            res_alt = res.zfill(2)
+
+    cohort = spec.get('cohort')
+    return {
+        'space': None if space in _NO_SPACE_ENTITY else space,
+        'res': res,
+        'res_alt': res_alt,
+        'cohort': None if cohort is None else int(cohort),
+    }
+
+
+def _is_template(space: str) -> bool:
+    from niworkflows.utils.spaces import Reference
+
+    return Reference(space).standard
+
+
+def _collect_anat(fmriprep_dir: Path, subject: str, session, templates: list[str]) -> dict:
+    """Collect anatomical derivatives for a run.
+
+    Anatomical derivatives are searched in the run's session and at subject level.
+    If neither has any, they are taken from another session, provided exactly one
+    other session has them.
+    """
+    if session is None:
+        return _query_anat(fmriprep_dir, {'subject': subject, 'session': None}, templates)
+
+    found = _query_anat(fmriprep_dir, {'subject': subject, 'session': [session, None]}, templates)
+    if found:
+        return found
+
+    candidates = {}
+    for other in _sessions(fmriprep_dir, subject):
+        if other == session:
+            continue
+
+        if other_found := _query_anat(
+            fmriprep_dir,
+            {'subject': subject, 'session': other},
+            templates,
+        ):
+            candidates[other] = other_found
+
+    if len(candidates) > 1:
+        raise ValueError(
+            f'Multiple anatomical derivatives found for sub-{subject} ses-{session} '
+            f'in {fmriprep_dir}: sessions {sorted(candidates)} have them, and neither '
+            'the session of the run nor the subject level has any.'
+        )
+    return next(iter(candidates.values()), {})
+
+
+def _query_anat(fmriprep_dir: Path, entities: dict, templates: list[str]) -> dict:
+    anat = collect_derivatives(
+        fmriprep_dir,
+        spec={
+            'images': _nipost_spec('anat')['images'],
+            'anat_transforms': _aroma_spec()['anat_transforms'],
+        },
+        entities=entities,
+        params={'space': templates},
+    )
+    out = {}
+    if anat['images']:
+        out['anat'] = anat['images']
+
+    anat2std = {
+        template: found['forward']
+        for template, found in anat['anat_transforms'].items()
+        if 'forward' in found
+    }
+    if anat2std:
+        out['anat2std'] = anat2std
+
+    return out
+
+
+def _sessions(fmriprep_dir: Path, subject: str) -> list[str]:
+    subject_dir = fmriprep_dir / f'sub-{subject}'
+    return sorted(path.name[len('ses-') :] for path in subject_dir.glob('ses-*') if path.is_dir())
+
+
+def _merge(merged: dict, found: dict, fmriprep_dir: Path) -> dict:
+    """Merge the items found in one dataset into those found in earlier ones."""
+    out = dict(merged)
+    for key, value in found.items():
+        if key not in out:
+            out[key] = value
+            continue
+
+        if isinstance(value, dict) and key in ('preproc', 'anat2std', 'anat', 'boldrefs'):
+            combined = dict(out[key])
+            for subkey, subvalue in value.items():
+                if subkey in combined and combined[subkey] != subvalue:
+                    raise ValueError(
+                        f'Conflicting derivatives for {key}[{subkey!r}]: '
+                        f'{combined[subkey]} and {subvalue} (from {fmriprep_dir})'
+                    )
+                combined[subkey] = subvalue
+            out[key] = combined
+            continue
+
+        if out[key] != value:
+            raise ValueError(
+                f'Conflicting derivatives for {key}: {out[key]} and {value} (from {fmriprep_dir})'
+            )
+    return out

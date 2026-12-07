@@ -1,0 +1,352 @@
+"""Tests for fmripost_aroma.utils.collect, on mock fMRIPrep derivatives."""
+
+import json
+from pathlib import Path
+
+import pytest
+from niworkflows.utils.testing import generate_bids_skeleton
+
+from fmripost_aroma.utils.collect import collect_run, collect_runs
+
+ANAT = [
+    {'desc': 'preproc', 'suffix': 'T1w'},
+    {'desc': 'brain', 'suffix': 'mask'},
+    {'suffix': 'dseg'},
+    {'label': 'GM', 'suffix': 'probseg'},
+    {'label': 'WM', 'suffix': 'probseg'},
+    {'label': 'CSF', 'suffix': 'probseg'},
+    {
+        'from': 'T1w',
+        'to': 'MNI152NLin6Asym',
+        'mode': 'image',
+        'suffix': 'xfm',
+        'extension': '.h5',
+    },
+    {
+        'from': 'T1w',
+        'to': 'MNI152NLin2009cAsym',
+        'mode': 'image',
+        'suffix': 'xfm',
+        'extension': '.h5',
+    },
+]
+
+FMAP = [
+    {'fmapid': 'auto00000', 'desc': 'preproc', 'suffix': 'fieldmap'},
+    {'fmapid': 'auto00000', 'desc': 'coeff', 'suffix': 'fieldmap'},
+    {'fmapid': 'auto00000', 'desc': 'epi', 'suffix': 'fieldmap'},
+]
+
+RUN = {'task': 'rest', 'run': '1'}
+
+# What fMRIPrep writes for a run at --level minimal
+FUNC_MINIMAL = [
+    {**RUN, 'desc': 'hmc', 'suffix': 'boldref'},
+    {**RUN, 'desc': 'coreg', 'suffix': 'boldref'},
+    {**RUN, 'desc': 'brain', 'suffix': 'mask'},
+    {
+        **RUN,
+        'from': 'orig',
+        'to': 'boldref',
+        'mode': 'image',
+        'desc': 'hmc',
+        'suffix': 'xfm',
+        'extension': '.txt',
+    },
+    {
+        **RUN,
+        'from': 'boldref',
+        'to': 'T1w',
+        'mode': 'image',
+        'desc': 'coreg',
+        'suffix': 'xfm',
+        'extension': '.txt',
+    },
+]
+
+# What --level full adds
+FUNC_FULL_EXTRA = [
+    {**RUN, 'desc': 'confounds', 'suffix': 'timeseries', 'extension': '.tsv'},
+    {
+        **RUN,
+        'space': 'MNI152NLin6Asym',
+        'res': '2',
+        'desc': 'preproc',
+        'suffix': 'bold',
+        'metadata': {'SliceTimingCorrected': True, 'StartTime': 0.5},
+    },
+    {**RUN, 'space': 'MNI152NLin6Asym', 'res': '2', 'desc': 'brain', 'suffix': 'mask'},
+    {
+        **RUN,
+        'space': 'MNI152NLin2009cAsym',
+        'desc': 'preproc',
+        'suffix': 'bold',
+        'metadata': {'SliceTimingCorrected': True, 'StartTime': 0.5},
+    },
+    {**RUN, 'space': 'MNI152NLin2009cAsym', 'desc': 'brain', 'suffix': 'mask'},
+]
+
+FUNC_FMAP = [
+    {
+        **RUN,
+        'from': 'boldref',
+        'to': 'auto00000',
+        'mode': 'image',
+        'suffix': 'xfm',
+        'extension': '.txt',
+    },
+]
+
+BOLD_MNI6 = 'sub-01_task-rest_run-1_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'
+
+
+def _make(tmp_path, name, layout):
+    root = tmp_path / name
+    # generate_bids_skeleton pops keys from the file dicts. A JSON round trip copies
+    # lists shared between sessions separately, which deepcopy would not.
+    generate_bids_skeleton(str(root), json.loads(json.dumps(layout)))
+    return root
+
+
+def _names(value):
+    """Reduce paths to file names, for comparisons."""
+    if isinstance(value, str):
+        return Path(value).name
+    if isinstance(value, dict):
+        return {key: _names(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_names(item) for item in value]
+    return value
+
+
+def _raw(session=None):
+    """Return the relative path of the raw BOLD series of the test run."""
+    if session is None:
+        return 'sub-01/func/sub-01_task-rest_run-1_bold.nii.gz'
+    return f'sub-01/ses-{session}/func/sub-01_ses-{session}_task-rest_run-1_bold.nii.gz'
+
+
+def test_collect_run_full(tmp_path):
+    """A full-level dataset provides every run-level item."""
+    root = _make(
+        tmp_path,
+        'full',
+        {'01': {'anat': ANAT, 'fmap': FMAP, 'func': FUNC_MINIMAL + FUNC_FULL_EXTRA + FUNC_FMAP}},
+    )
+
+    assert _names(collect_runs('01', fmriprep_dir=root)) == [BOLD_MNI6]
+
+    inputs = collect_run(
+        root / 'sub-01' / 'func' / BOLD_MNI6,
+        fmriprep_dirs=[root],
+        references=[('MNI152NLin2009cAsym', {})],
+    )
+    assert inputs.entities == {'subject': '01', 'task': 'rest', 'run': 1}
+    assert _names(inputs.hmc) == (
+        'sub-01_task-rest_run-1_from-orig_to-boldref_mode-image_desc-hmc_xfm.txt'
+    )
+    assert _names(inputs.coreg_chain) == [
+        'sub-01_task-rest_run-1_from-boldref_to-T1w_mode-image_desc-coreg_xfm.txt',
+    ]
+    assert _names(inputs.confounds) == 'sub-01_task-rest_run-1_desc-confounds_timeseries.tsv'
+    assert _names(inputs.bold_mask) == 'sub-01_task-rest_run-1_desc-brain_mask.nii.gz'
+    assert len(inputs.preproc_sidecars) == 2
+
+    # Fieldmap
+    assert inputs.fmap_id == 'auto00000'
+    assert _names(inputs.run2fmap) == (
+        'sub-01_task-rest_run-1_from-boldref_to-auto00000_mode-image_xfm.txt'
+    )
+    assert _names(inputs.fieldmap['coeffs']) == [
+        'sub-01_fmapid-auto00000_desc-coeff_fieldmap.nii.gz',
+    ]
+
+    # Preprocessed BOLD per reference; the processing space is always included
+    assert _names(inputs.preproc) == {
+        'MNI152NLin6Asym:res-2': {
+            'bold': BOLD_MNI6,
+            'mask': 'sub-01_task-rest_run-1_space-MNI152NLin6Asym_res-2_desc-brain_mask.nii.gz',
+        },
+        'MNI152NLin2009cAsym': {
+            'bold': 'sub-01_task-rest_run-1_space-MNI152NLin2009cAsym_desc-preproc_bold.nii.gz',
+            'mask': 'sub-01_task-rest_run-1_space-MNI152NLin2009cAsym_desc-brain_mask.nii.gz',
+        },
+    }
+
+    # Anatomical derivatives
+    assert _names(inputs.anat2std) == {
+        'MNI152NLin2009cAsym': 'sub-01_from-T1w_to-MNI152NLin2009cAsym_mode-image_xfm.h5',
+        'MNI152NLin6Asym': 'sub-01_from-T1w_to-MNI152NLin6Asym_mode-image_xfm.h5',
+    }
+    assert _names(inputs.anat['dseg']) == 'sub-01_dseg.nii.gz'
+    assert _names(inputs.anat['tpms']) == [
+        'sub-01_label-GM_probseg.nii.gz',
+        'sub-01_label-WM_probseg.nii.gz',
+        'sub-01_label-CSF_probseg.nii.gz',
+    ]
+
+
+def test_collect_run_minimal(tmp_path):
+    """A minimal-level dataset has no confounds, preprocessed BOLD, or sidecars."""
+    root = _make(tmp_path, 'minimal', {'01': {'anat': ANAT, 'func': FUNC_MINIMAL}})
+
+    assert collect_runs('01', fmriprep_dir=root) == []
+
+    raw_bold = _raw()
+    inputs = collect_run(raw_bold, fmriprep_dirs=[root])
+    assert inputs.bold_file == raw_bold
+    assert inputs.hmc is not None
+    assert inputs.coreg_chain is not None
+    assert inputs.confounds is None
+    assert inputs.preproc_sidecars == ()
+    assert inputs.preproc == {}
+    assert inputs.fmap_id is None
+    assert inputs.fieldmap == {}
+    assert 'MNI152NLin6Asym' in inputs.anat2std
+
+
+def test_collect_run_resolution_spellings(tmp_path):
+    """res-2 and res-02 are the same resolution, and resolutions do not collide."""
+    func = [
+        {**RUN, 'space': 'MNI152NLin6Asym', 'res': '02', 'desc': 'preproc', 'suffix': 'bold'},
+        {**RUN, 'space': 'MNI152NLin6Asym', 'res': '02', 'desc': 'brain', 'suffix': 'mask'},
+        {**RUN, 'space': 'MNI152NLin6Asym', 'res': '1', 'desc': 'preproc', 'suffix': 'bold'},
+        {**RUN, 'space': 'MNI152NLin6Asym', 'res': '1', 'desc': 'brain', 'suffix': 'mask'},
+    ]
+    root = _make(tmp_path, 'res', {'01': {'func': func}})
+
+    inputs = collect_run(
+        _raw(),
+        fmriprep_dirs=[root],
+        references=[('MNI152NLin6Asym', {'res': '1'})],
+    )
+    assert _names(inputs.preproc['MNI152NLin6Asym:res-2']['bold']) == (
+        'sub-01_task-rest_run-1_space-MNI152NLin6Asym_res-02_desc-preproc_bold.nii.gz'
+    )
+    assert _names(inputs.preproc['MNI152NLin6Asym:res-1']['bold']) == (
+        'sub-01_task-rest_run-1_space-MNI152NLin6Asym_res-1_desc-preproc_bold.nii.gz'
+    )
+
+
+def test_collect_run_session_coreg_chain(tmp_path):
+    """Session-level coregistration (--bold-coreg-level session) gives a two-step chain."""
+    func = [
+        {
+            **RUN,
+            'from': 'orig',
+            'to': 'run',
+            'mode': 'image',
+            'suffix': 'xfm',
+            'extension': '.txt',
+        },
+        {
+            **RUN,
+            'from': 'run',
+            'to': 'session',
+            'mode': 'image',
+            'desc': 'coreg',
+            'suffix': 'xfm',
+            'extension': '.txt',
+        },
+        {
+            'from': 'session',
+            'to': 'anat',
+            'mode': 'image',
+            'suffix': 'xfm',
+            'extension': '.txt',
+        },
+    ]
+    root = _make(tmp_path, 'coreg', {'01': [{'session': '1', 'anat': ANAT, 'func': func}]})
+
+    inputs = collect_run(_raw('1'), fmriprep_dirs=[root])
+    assert _names(inputs.hmc) == (
+        'sub-01_ses-1_task-rest_run-1_from-orig_to-run_mode-image_xfm.txt'
+    )
+    assert _names(inputs.coreg_chain) == [
+        'sub-01_ses-1_task-rest_run-1_from-run_to-session_mode-image_desc-coreg_xfm.txt',
+        'sub-01_ses-1_from-session_to-anat_mode-image_xfm.txt',
+    ]
+
+
+def test_collect_run_anat_from_other_session(tmp_path):
+    """A session without anatomical derivatives uses the only session that has them."""
+    root = _make(
+        tmp_path,
+        'sessions',
+        {
+            '01': [
+                {'session': '1', 'anat': ANAT, 'func': FUNC_MINIMAL},
+                {'session': '2', 'func': FUNC_MINIMAL},
+            ],
+        },
+    )
+
+    inputs = collect_run(_raw('2'), fmriprep_dirs=[root])
+    assert _names(inputs.anat2std['MNI152NLin6Asym']) == (
+        'sub-01_ses-1_from-T1w_to-MNI152NLin6Asym_mode-image_xfm.h5'
+    )
+    # The run-level derivatives still come from the run's own session
+    assert _names(inputs.hmc).startswith('sub-01_ses-2_')
+
+
+def test_collect_run_anat_subject_level(tmp_path):
+    """Subject-level anatomical derivatives apply to every session."""
+    root = _make(
+        tmp_path,
+        'subject_anat',
+        {
+            '01': [
+                {'anat': ANAT},
+                {'session': '1', 'func': FUNC_MINIMAL},
+            ],
+        },
+    )
+    inputs = collect_run(_raw('1'), fmriprep_dirs=[root])
+    assert _names(inputs.anat2std['MNI152NLin6Asym']) == (
+        'sub-01_from-T1w_to-MNI152NLin6Asym_mode-image_xfm.h5'
+    )
+
+
+def test_collect_run_anat_ambiguous(tmp_path):
+    """Anatomical derivatives in several other sessions are ambiguous."""
+    root = _make(
+        tmp_path,
+        'ambiguous',
+        {
+            '01': [
+                {'session': '1', 'anat': ANAT},
+                {'session': '2', 'anat': ANAT},
+                {'session': '3', 'func': FUNC_MINIMAL},
+            ],
+        },
+    )
+    with pytest.raises(ValueError, match='Multiple anatomical derivatives'):
+        collect_run(_raw('3'), fmriprep_dirs=[root])
+
+
+def test_collect_run_multiple_datasets(tmp_path):
+    """Items may come from several datasets, but must not conflict."""
+    anat_root = _make(tmp_path, 'smriprep', {'01': {'anat': ANAT}})
+    func_root = _make(tmp_path, 'fmriprep', {'01': {'func': FUNC_MINIMAL + FUNC_FULL_EXTRA}})
+
+    inputs = collect_run(
+        _raw(),
+        fmriprep_dirs=[anat_root, func_root],
+    )
+    assert inputs.hmc is not None
+    assert inputs.confounds is not None
+    assert 'MNI152NLin6Asym' in inputs.anat2std
+
+    other_root = _make(tmp_path, 'other', {'01': {'func': FUNC_MINIMAL}})
+    with pytest.raises(ValueError, match='Conflicting derivatives for hmc'):
+        collect_run(_raw(), fmriprep_dirs=[func_root, other_root])
+
+
+def test_collect_run_two_fieldmaps(tmp_path):
+    """More than one fieldmap applying to a run is an error."""
+    fmaps = FMAP + [{**item, 'fmapid': 'auto00001'} for item in FMAP]
+    func = FUNC_MINIMAL + FUNC_FMAP + [{**FUNC_FMAP[0], 'to': 'auto00001'}]
+    root = _make(tmp_path, 'fmaps', {'01': {'fmap': fmaps, 'func': func}})
+
+    with pytest.raises(ValueError, match='More than one fieldmap'):
+        collect_run(_raw(), fmriprep_dirs=[root])
