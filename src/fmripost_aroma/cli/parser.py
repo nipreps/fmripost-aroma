@@ -80,6 +80,21 @@ def _build_parser(**kwargs):
             raise parser.error("Argument can't be less than one.")
         return value
 
+    def _slice_time_ref(value, parser):
+        """Parse a slice-time reference, as fMRIPrep's ``--slice-time-ref`` does."""
+        value = {'start': 0, 'middle': 0.5}.get(value, value)
+        try:
+            value = float(value)
+        except ValueError:
+            raise parser.error(
+                f"Slice time reference must be number, 'start', or 'middle'. Received {value}."
+            ) from None
+
+        if not 0 <= value <= 1:
+            raise parser.error(f'Slice time reference must be in range 0-1. Received {value}.')
+
+        return value
+
     def _to_gb(value):
         scale = {'G': 1, 'T': 10**3, 'M': 1e-3, 'K': 1e-6, 'B': 1e-9}
         digits = ''.join([c for c in value if c.isdigit()])
@@ -124,6 +139,7 @@ def _build_parser(**kwargs):
     IsFile = partial(_is_file, parser=parser)
     PositiveInt = partial(_min_one, parser=parser)
     BIDSFilter = partial(_bids_filter, parser=parser)
+    SliceTimeRef = partial(_slice_time_ref, parser=parser)
 
     # Arguments as specified by BIDS-Apps
     # required, positional arguments
@@ -325,16 +341,56 @@ def _build_parser(**kwargs):
     )
 
     g_conf = parser.add_argument_group('Workflow configuration')
-    g_conf.add_argument(
-        '--ignore',
+    g_resample = parser.add_argument_group(
+        'Options for resampling the raw BOLD series',
+        description=(
+            'Outputs fMRIPrep did not write are generated from the raw BOLD series, '
+            'replaying what fMRIPrep did: slice-timing correction, and fieldmap correction '
+            'with or without Jacobian modulation. These decisions are read from '
+            "fMRIPrep's outputs and run configuration (fmriprep.toml); the options below "
+            'only override them when those records are missing or ambiguous.'
+        ),
+    )
+    g_resample.add_argument(
+        '--force-resample',
+        action='store_true',
+        default=False,
+        help=(
+            'Generate every output from the raw BOLD series, even those fMRIPrep wrote, '
+            'so that all outputs come from one resampling pipeline.'
+        ),
+    )
+    g_resample.add_argument(
+        '--fmriprep-stc',
+        action='store',
+        choices=['auto', 'on', 'off'],
+        default='auto',
+        help=(
+            'Whether fMRIPrep applied slice-timing correction. "auto" (default) reads it '
+            'from fMRIPrep\'s outputs; "on" corrects to --slice-time-ref.'
+        ),
+    )
+    g_resample.add_argument(
+        '--slice-time-ref',
         required=False,
         action='store',
-        nargs='+',
-        default=['fieldmaps'],
-        choices=['fieldmaps', 'slicetiming', 'fmap-jacobian'],
+        default=0.5,
+        type=SliceTimeRef,
         help=(
-            'Ignore selected aspects of the input dataset to disable corresponding '
-            'parts of the resampling workflow (a space delimited list)'
+            'With --fmriprep-stc on: the time of the reference slice to correct BOLD values '
+            'to, as a fraction of acquisition time. 0 indicates the start, 0.5 the '
+            'midpoint, and 1 the end of acquisition. The alias `start` corresponds to 0, '
+            'and `middle` to 0.5. The default value is 0.5.'
+        ),
+    )
+    g_resample.add_argument(
+        '--fmap-jacobian',
+        action='store',
+        choices=['auto', 'on', 'off'],
+        default='auto',
+        help=(
+            'Whether fMRIPrep modulated fieldmap correction by the Jacobian. "auto" '
+            "(default) reads it from fMRIPrep's run configuration and fieldmaps."
         ),
     )
     # Disable output spaces until warping works
@@ -359,7 +415,11 @@ def _build_parser(**kwargs):
         action='store',
         default=None,
         type=int,
-        help='Number of nonsteady-state volumes. Overrides automatic detection.',
+        help=(
+            'Number of nonsteady-state volumes ICA-AROMA and denoising discard. '
+            'Overrides automatic detection. This does not change the slice-timing '
+            'correction of generated outputs, which reuses the count fMRIPrep used.'
+        ),
     )
     g_conf.add_argument(
         '--random-seed',

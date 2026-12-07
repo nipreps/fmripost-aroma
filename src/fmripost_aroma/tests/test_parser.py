@@ -1,0 +1,54 @@
+"""Tests for the resampling options of the command-line parser."""
+
+import pytest
+
+from fmripost_aroma.cli.parser import _build_parser
+
+
+def _parse(tmp_path, *args):
+    return _build_parser().parse_args([str(tmp_path), str(tmp_path / 'out'), 'participant', *args])
+
+
+def test_resampling_defaults(tmp_path):
+    opts = _parse(tmp_path)
+    assert opts.force_resample is False
+    assert opts.fmriprep_stc == 'auto'
+    assert opts.fmap_jacobian == 'auto'
+    assert opts.slice_time_ref == 0.5
+
+
+def test_resampling_options(tmp_path):
+    opts = _parse(
+        tmp_path,
+        '--force-resample',
+        '--fmriprep-stc',
+        'on',
+        '--fmap-jacobian',
+        'off',
+        '--slice-time-ref',
+        '0.25',
+    )
+    assert opts.force_resample is True
+    assert opts.fmriprep_stc == 'on'
+    assert opts.fmap_jacobian == 'off'
+    assert opts.slice_time_ref == 0.25
+
+
+@pytest.mark.parametrize(('value', 'expected'), [('start', 0.0), ('middle', 0.5), ('1', 1.0)])
+def test_slice_time_ref_aliases(tmp_path, value, expected):
+    assert _parse(tmp_path, '--slice-time-ref', value).slice_time_ref == expected
+
+
+@pytest.mark.parametrize(
+    'args',
+    [
+        ['--slice-time-ref', 'end'],
+        ['--slice-time-ref', '1.5'],
+        ['--fmriprep-stc', 'maybe'],
+        # Replaced by the options above: fMRIPrep's records decide
+        ['--ignore', 'slicetiming'],
+    ],
+)
+def test_invalid_options(tmp_path, args):
+    with pytest.raises(SystemExit):
+        _parse(tmp_path, *args)

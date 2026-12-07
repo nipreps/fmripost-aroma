@@ -8,6 +8,7 @@ metadata, and does no I/O. Finding and loading the inputs is the caller's job.
 .. autofunction:: resolve_stc
 .. autofunction:: resolve_dummy_scans
 .. autofunction:: resolve_jacobian
+.. autofunction:: agreed_setting
 .. autoclass:: RunPlan
 .. autoclass:: SpacePlan
 
@@ -22,7 +23,13 @@ import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Literal
 
-from fmripost_aroma.utils.collect import PROCESSING_SPACE, RunInputs, reference_key, template_key
+from fmripost_aroma.utils.collect import (
+    PROCESSING_SPACE,
+    RUN_ENTITIES,
+    RunInputs,
+    reference_key,
+    template_key,
+)
 
 #: Overrides for decisions normally read from fMRIPrep's records
 Override = Literal['auto', 'on', 'off']
@@ -274,6 +281,8 @@ def select_fmriprep_configs(
     configs: Mapping[str, Mapping],
     subject: str,
     session: str | None,
+    *,
+    entities: Mapping | None = None,
 ) -> dict[str, Mapping]:
     """Keep the fMRIPrep run configurations that processed a subject and session.
 
@@ -284,6 +293,11 @@ def select_fmriprep_configs(
     Configurations without ``processing_groups`` (older fMRIPrep) match on
     ``execution.participant_label`` and ``execution.session_label`` instead.
 
+    With ``entities``, configurations whose ``execution.task_id`` or BOLD
+    ``execution.bids_filters`` exclude the run are dropped too. Filters that cannot be
+    evaluated here (PyBIDS ``Query`` values, or entities that do not identify a run)
+    never drop a configuration.
+
     Parameters
     ----------
     configs
@@ -292,6 +306,8 @@ def select_fmriprep_configs(
         Subject label, without ``sub-``.
     session
         Session label of the run, without ``ses-``, or ``None``.
+    entities
+        Entities of the run (see :func:`~fmripost_aroma.utils.collect.run_entities`).
 
     Examples
     --------
@@ -305,13 +321,62 @@ def select_fmriprep_configs(
     ['a', 'b']
     >>> sorted(select_fmriprep_configs(configs, '02', None))
     ['a']
+    >>> configs = {
+    ...     'rest': {'execution': {'processing_groups': ['sub-01'], 'task_id': 'rest'}},
+    ...     'run1': {
+    ...         'execution': {
+    ...             'processing_groups': ['sub-01'],
+    ...             'bids_filters': {'bold': {'run': ['01']}},
+    ...         },
+    ...     },
+    ... }
+    >>> sorted(select_fmriprep_configs(configs, '01', None, entities={'task': 'rest', 'run': 1}))
+    ['rest', 'run1']
+    >>> sorted(select_fmriprep_configs(configs, '01', None, entities={'task': 'nback', 'run': 1}))
+    ['run1']
+    >>> sorted(select_fmriprep_configs(configs, '01', None, entities={'task': 'rest', 'run': 2}))
+    ['rest']
 
     """
     return {
         label: config
         for label, config in configs.items()
         if _config_matches(config, subject, session)
+        and (entities is None or _config_covers_run(config, entities))
     }
+
+
+def _config_covers_run(config: Mapping, entities: Mapping) -> bool:
+    """Whether fMRIPrep's run filters may have selected the run with ``entities``."""
+    execution = config.get('execution', {})
+    task_id = execution.get('task_id')
+    if task_id and not _same_label(task_id, entities.get('task')):
+        return False
+
+    bold_filters = (execution.get('bids_filters') or {}).get('bold') or {}
+    for entity, value in bold_filters.items():
+        if entity not in RUN_ENTITIES or entity == 'subject':
+            continue
+
+        values = value if isinstance(value, list) else [value]
+        if any(not isinstance(val, str | int) or 'Query' in str(val) for val in values):
+            continue
+
+        if not any(_same_label(val, entities.get(entity)) for val in values):
+            return False
+
+    return True
+
+
+def _same_label(filter_value, label) -> bool:
+    """Compare a filter value with an entity label, as numbers when both are numbers."""
+    if label is None:
+        return False
+
+    if str(filter_value).isdigit() and str(label).isdigit():
+        return int(filter_value) == int(label)
+
+    return str(filter_value) == str(label)
 
 
 def _config_matches(config: Mapping, subject: str, session: str | None) -> bool:
@@ -333,14 +398,25 @@ def _config_matches(config: Mapping, subject: str, session: str | None) -> bool:
     return False
 
 
-def _agreed(
+def agreed_setting(
     configs: Mapping[str, Mapping],
     section: str,
     key: str,
     default=None,
     normalize: Callable | None = None,
 ):
-    """Return a setting all configurations agree on, or raise if they differ."""
+    """Return a setting all configurations agree on, or raise if they differ.
+
+    Missing settings take ``default``. With no configuration, return ``default``.
+
+    Examples
+    --------
+    >>> agreed_setting({'a': {'workflow': {'x': 1}}, 'b': {'workflow': {'x': 1}}}, 'workflow', 'x')
+    1
+    >>> agreed_setting({}, 'workflow', 'x', 0)
+    0
+
+    """
     values = {
         label: config.get(section, {}).get(key, default) for label, config in configs.items()
     }
@@ -552,7 +628,7 @@ def _stc_from_configs(
     if not configs:
         return None
 
-    ignore = _agreed(configs, 'workflow', 'ignore', normalize=_as_names)
+    ignore = agreed_setting(configs, 'workflow', 'ignore', normalize=_as_names)
     if 'slicetiming' in ignore or not slice_timing:
         return False, None
 
@@ -564,7 +640,7 @@ def _stc_from_configs(
             'records slice-timing correction inconsistently. Set --fmriprep-stc on or off.'
         )
 
-    slice_time_ref = _agreed(configs, 'workflow', 'slice_time_ref', 0.5)
+    slice_time_ref = agreed_setting(configs, 'workflow', 'slice_time_ref', 0.5)
     return True, compute_tzero(slice_timing, slice_time_ref)
 
 
@@ -625,7 +701,7 @@ def resolve_dummy_scans(
 
     """
     if fmriprep_configs:
-        user_set = _agreed(fmriprep_configs, 'workflow', 'dummy_scans')
+        user_set = agreed_setting(fmriprep_configs, 'workflow', 'dummy_scans')
         if user_set is not None:
             return DummyScans(count=int(user_set), source='fmriprep.toml')
 
@@ -662,7 +738,7 @@ class JacobianDecision:
 def resolve_jacobian(
     fmap_id: str | None,
     *,
-    estimator_methods: Mapping[str, object] | None = None,
+    estimator_methods: Mapping[str, object] | Callable[[], Mapping[str, object]] | None = None,
     fmriprep_configs: Mapping[str, Mapping] | None = None,
     override: Override = 'auto',
 ) -> JacobianDecision:
@@ -678,7 +754,8 @@ def resolve_jacobian(
         Identifier of the fieldmap applied to the run, if any.
     estimator_methods
         Estimation method of each fieldmap estimator fMRIPrep found, keyed by
-        ``bids_id``: sdcflows ``EstimatorType`` members or their names.
+        ``bids_id``: sdcflows ``EstimatorType`` members or their names. May be a
+        function returning them, called only when the decision depends on them.
     fmriprep_configs
         Parsed fMRIPrep configurations that processed the run.
     override
@@ -706,11 +783,18 @@ def resolve_jacobian(
             f'{fmap_id}: no fmriprep.toml matches the run. Set --fmap-jacobian on or off.'
         )
 
-    if 'fmap-jacobian' in _agreed(fmriprep_configs, 'workflow', 'force', normalize=_as_names):
+    if 'fmap-jacobian' in agreed_setting(
+        fmriprep_configs, 'workflow', 'force', normalize=_as_names
+    ):
         return JacobianDecision(apply=True, source='fmriprep.toml')
 
-    if 'fmap-jacobian' in _agreed(fmriprep_configs, 'workflow', 'ignore', normalize=_as_names):
+    if 'fmap-jacobian' in agreed_setting(
+        fmriprep_configs, 'workflow', 'ignore', normalize=_as_names
+    ):
         return JacobianDecision(apply=False, source='fmriprep.toml')
+
+    if callable(estimator_methods):
+        estimator_methods = estimator_methods()
 
     methods = estimator_methods or {}
     if fmap_id not in methods:
