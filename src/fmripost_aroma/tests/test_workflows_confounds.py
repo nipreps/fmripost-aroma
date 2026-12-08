@@ -175,6 +175,7 @@ def _run_inputs(**kwargs):
 
 
 def test_fmriprep_confounds_are_used(tmp_path, user_dummy_scans):
+    from fmripost_aroma.utils.planning import DummyScans
     from fmripost_aroma.workflows.base import _init_motion_confounds
 
     confounds = tmp_path / 'confounds.tsv'
@@ -191,9 +192,9 @@ def test_fmriprep_confounds_are_used(tmp_path, user_dummy_scans):
     }
 
     user_dummy_scans(None)
-    assert _init_motion_confounds(**kwargs) == (None, 2)
+    assert _init_motion_confounds(**kwargs) == (None, DummyScans(2, 'confounds'))
     user_dummy_scans(4)
-    assert _init_motion_confounds(**kwargs) == (None, 4)
+    assert _init_motion_confounds(**kwargs) == (None, DummyScans(4, 'user'))
 
 
 def test_standin_requires_hmc(tmp_path, user_dummy_scans):
@@ -221,11 +222,16 @@ def _write_fmriprep_config(fmriprep_dir, workflow):
     ('workflow_config', 'user', 'detected', 'expected'),
     [
         # Detected on the raw series, as fMRIPrep's fit workflow does
-        ({}, None, 3, ('mcflirt', 3, 3)),
+        ({}, None, 3, ('mcflirt', 3, 3, 'detected')),
         # fMRIPrep's user-set count, and its head-motion method
-        ({'dummy_scans': 2, 'hmc_method': '3dvolreg'}, None, 3, ('3dvolreg', 2, 2)),
+        (
+            {'dummy_scans': 2, 'hmc_method': '3dvolreg'},
+            None,
+            3,
+            ('3dvolreg', 2, 2, 'fmriprep.toml'),
+        ),
         # fMRIPost-AROMA's --dummy-scans only changes what AROMA skips
-        ({}, 5, 3, ('mcflirt', 3, 5)),
+        ({}, 5, 3, ('mcflirt', 3, 5, 'user')),
     ],
 )
 def test_standin_confounds(
@@ -245,18 +251,18 @@ def test_standin_confounds(
     user_dummy_scans(user)
     xfm, boldref = _write_hmc(tmp_path)
 
-    motion_wf, skip_vols = _init_motion_confounds(
+    motion_wf, dummy_scans = _init_motion_confounds(
         bold_file='sub-01_task-rest_bold.nii.gz',
         run_inputs=_run_inputs(hmc=xfm, boldrefs={'hmc': boldref}),
         fmriprep_dirs=[tmp_path],
         has_raw_bold=True,
     )
-    hmc_method, nss, aroma_skip = expected
+    hmc_method, nss, aroma_skip, source = expected
     assert motion_wf.get_node('motion_params').inputs.xfm_file == xfm
     assert motion_wf.get_node('motion_params').inputs.boldref_file == boldref
     assert hmc_method in motion_wf.__desc__
     assert motion_wf.get_node('assemble').inputs.dummy_scans == nss
-    assert skip_vols == aroma_skip
+    assert (dummy_scans.count, dummy_scans.source) == (aroma_skip, source)
     # The method was read from (or defaulted within) a matching configuration
     description = motion_wf.get_node('ds_motion_confounds').inputs.meta_dict['Description']
     assert 'was assumed' not in description
@@ -280,9 +286,9 @@ def test_standin_without_raw_bold(tmp_path, user_dummy_scans):
 
     # With --dummy-scans, the stand-in has no indicators
     user_dummy_scans(2)
-    motion_wf, skip_vols = _init_motion_confounds(**kwargs)
+    motion_wf, dummy_scans = _init_motion_confounds(**kwargs)
     assert motion_wf.get_node('assemble').inputs.dummy_scans is None
-    assert skip_vols == 2
+    assert (dummy_scans.count, dummy_scans.source) == (2, 'user')
     # Without an fmriprep.toml, the head-motion method is assumed, and the sidecar says so
     description = motion_wf.get_node('ds_motion_confounds').inputs.meta_dict['Description']
     assert "fMRIPrep's default (mcflirt) was assumed" in description
@@ -290,9 +296,9 @@ def test_standin_without_raw_bold(tmp_path, user_dummy_scans):
     # A count the user gave fMRIPrep needs no detection
     _write_fmriprep_config(tmp_path, {'dummy_scans': 4})
     user_dummy_scans(None)
-    motion_wf, skip_vols = _init_motion_confounds(**kwargs)
+    motion_wf, dummy_scans = _init_motion_confounds(**kwargs)
     assert motion_wf.get_node('assemble').inputs.dummy_scans == 4
-    assert skip_vols == 4
+    assert (dummy_scans.count, dummy_scans.source) == (4, 'fmriprep.toml')
 
 
 def test_single_run_wf_uses_standin(tmp_path, monkeypatch):
@@ -362,6 +368,25 @@ def test_single_run_wf_uses_standin(tmp_path, monkeypatch):
     }
     for name in consumers:
         assert workflow.get_node(f'{name}.inputnode').inputs.skip_vols == 2
+
+    # Each denoised series records the count, and the files ICA-AROMA wrote
+    aroma_wf = workflow.get_node('aroma_task_rest_wf')
+    for name in ('denoise_MNI152NLin6Asym_res_2_wf', 'denoise_T1w_wf'):
+        denoise_wf = workflow.get_node(name)
+        connections = workflow._graph.get_edge_data(aroma_wf, denoise_wf)['connect']
+        assert ('outputnode.mixing_file', 'inputnode.mixing_file') in connections
+        assert ('outputnode.metrics_file', 'inputnode.metrics_file') in connections
+        meta_dict = workflow.get_node(f'{name}.ds_denoised_nonaggr').inputs.meta_dict
+        assert meta_dict['NonSteadyStateVolumes'] == 2
+        assert meta_dict['NonSteadyStateVolumesSource'] == 'detected'
+
+    # The nested workflows' boilerplate is written once
+    assert workflow.visit_desc().count('wrote no confounds') == 1
+
+    assert workflow.get_node('denoise_T1w_wf.source_uris').inputs.in1 == [
+        series['t1w']['bold'],
+        series['t1w']['mask'],
+    ]
 
     sink = workflow.get_node('motion_confounds_wf.ds_motion_confounds')
     assert sink.inputs.source_file == [str(raw_bold)]

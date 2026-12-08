@@ -316,14 +316,15 @@ def init_single_run_wf(bold_file):
     _log_run_inputs(run_inputs)
 
     # fMRIPrep's confounds, or a stand-in rebuilt from its head-motion transforms
-    motion_wf, skip_vols = _init_motion_confounds(
+    motion_wf, dummy_scans = _init_motion_confounds(
         bold_file=bold_file,
         run_inputs=run_inputs,
         fmriprep_dirs=fmriprep_dirs,
         has_raw_bold=bool(config.execution.derivatives),
     )
+    skip_vols = dummy_scans.count
     if motion_wf is not None:
-        workflow.__desc__ += motion_wf.__desc__
+        _absorb_desc(workflow, motion_wf)
 
     # Run ICA-AROMA
     ica_aroma_wf = init_ica_aroma_wf(bold_file=bold_file, metadata=bold_metadata, mem_gb=mem_gb)
@@ -338,7 +339,7 @@ def init_single_run_wf(bold_file):
         has_raw_bold=bool(config.execution.derivatives),
         force_resample=config.workflow.force_resample,
     )
-    buffers = _init_space_buffers(
+    buffers, generation = _init_space_buffers(
         workflow,
         plan=plan,
         bold_file=bold_file,
@@ -349,6 +350,7 @@ def init_single_run_wf(bold_file):
     )
     mni6_buffer = buffers[plan.processing.key]
     anat2mni6 = run_inputs.anat2std.get('MNI152NLin6Asym')
+    anat_dseg = run_inputs.anat.get('dseg')
 
     workflow.connect([
         (mni6_buffer, ica_aroma_wf, [
@@ -357,24 +359,46 @@ def init_single_run_wf(bold_file):
         ]),
     ])  # fmt:skip
 
-    # Generate reportlets
-    func_fit_reports_wf = init_func_fit_reports_wf(output_dir=config.execution.output_dir)
-    func_fit_reports_wf.inputs.inputnode.source_file = bold_file
-    func_fit_reports_wf.inputs.inputnode.anat2std_xfm = anat2mni6
-    func_fit_reports_wf.inputs.inputnode.anat_dseg = run_inputs.anat.get('dseg')
-    workflow.connect([(mni6_buffer, func_fit_reports_wf, [('bold', 'inputnode.bold_mni6')])])
+    # Generate reportlets. The normalization report overlays the white matter of the
+    # anatomical segmentation, warped to MNI152NLin6Asym.
+    if anat2mni6 and anat_dseg:
+        func_fit_reports_wf = init_func_fit_reports_wf(output_dir=config.execution.output_dir)
+        func_fit_reports_wf.inputs.inputnode.source_file = bold_file
+        func_fit_reports_wf.inputs.inputnode.anat2std_xfm = anat2mni6
+        func_fit_reports_wf.inputs.inputnode.anat_dseg = anat_dseg
+        workflow.connect([
+            (mni6_buffer, func_fit_reports_wf, [
+                ('bold', 'inputnode.bold_mni6'),
+                ('bold_mask', 'inputnode.bold_mask_mni6'),
+            ]),
+        ])  # fmt:skip
+    else:
+        config.loggers.workflow.warning(
+            f'No normalization report for {Path(bold_file).name}: fMRIPrep wrote no '
+            'anatomical segmentation or anatomical-to-MNI152NLin6Asym transform.'
+        )
 
     # Denoise the BOLD series of every output space with ICA-AROMA's mixing matrix and
     # classifications, after its final resampling (denoising and resampling don't commute)
     # With an empty --output-spaces, nothing is denoised
     if config.workflow.denoise_method and plan.outputs:
         for space_plan in plan.outputs:
+            sidecar, sources = denoised_provenance(
+                space_plan,
+                bold_file=bold_file,
+                metadata=bold_metadata,
+                run_inputs=run_inputs,
+                generation=generation,
+                dummy_scans=dummy_scans,
+            )
             denoise_wf = init_denoise_wf(
                 bold_file=bold_file,
                 metadata=bold_metadata,
                 entities=space_plan.entities,
                 # The carpet-plot parcellation is warped into MNI152NLin6Asym
                 carpetplots=space_plan.key == plan.processing.key,
+                sidecar=sidecar,
+                sources=sources,
                 name=f'denoise_{_space_slug(space_plan)}_wf',
             )
             denoise_wf.inputs.inputnode.skip_vols = skip_vols
@@ -394,6 +418,8 @@ def init_single_run_wf(bold_file):
                 (ica_aroma_wf, denoise_wf, [
                     ('outputnode.mixing', 'inputnode.mixing'),
                     ('outputnode.aroma_features', 'inputnode.classifications'),
+                    ('outputnode.mixing_file', 'inputnode.mixing_file'),
+                    ('outputnode.metrics_file', 'inputnode.metrics_file'),
                 ]),
             ])  # fmt:skip
 
@@ -425,15 +451,18 @@ def _init_motion_confounds(*, bold_file, run_inputs, fmriprep_dirs, has_raw_bold
     motion_wf
         The workflow that builds the stand-in confounds, or ``None`` when fMRIPrep's
         confounds are used.
-    skip_vols
-        The number of initial volumes ICA-AROMA and denoising skip: ``--dummy-scans`` if
-        set, or else the number of non-steady-state volumes in the confounds.
+    dummy_scans
+        The number of initial volumes ICA-AROMA and denoising skip, and its source
+        (see :class:`~fmripost_aroma.utils.planning.DummyScans`): ``--dummy-scans``
+        (``'user'``) if set, or else the number of non-steady-state volumes in the
+        confounds (``'confounds'``, or for the stand-in, how fMRIPrep's count was found).
 
     """
     from functools import partial
 
     from fmripost_aroma.utils import fmriprep_records as records
     from fmripost_aroma.utils.planning import (
+        DummyScans,
         agreed_setting,
         missing_for_motion,
         resolve_dummy_scans,
@@ -441,11 +470,12 @@ def _init_motion_confounds(*, bold_file, run_inputs, fmriprep_dirs, has_raw_bold
     from fmripost_aroma.workflows.confounds import init_motion_confounds_wf
 
     user_dummy_scans = config.workflow.dummy_scans
-    if run_inputs.confounds:
-        if user_dummy_scans is not None:
-            return None, user_dummy_scans
+    user = None
+    if user_dummy_scans is not None:
+        user = DummyScans(count=user_dummy_scans, source='user')
 
-        return None, get_nss(run_inputs.confounds)
+    if run_inputs.confounds:
+        return None, user or DummyScans(count=get_nss(run_inputs.confounds), source='confounds')
 
     run_name = Path(bold_file).name
     missing = missing_for_motion(run_inputs)
@@ -500,10 +530,7 @@ def _init_motion_confounds(*, bold_file, run_inputs, fmriprep_dirs, has_raw_bold
         hmc_method_assumed=not configs,
         dummy_scans=fmriprep_dummy.count if fmriprep_dummy else None,
     )
-    if user_dummy_scans is not None:
-        return motion_wf, user_dummy_scans
-
-    return motion_wf, fmriprep_dummy.count
+    return motion_wf, user or fmriprep_dummy
 
 
 def _connect_confounds(workflow, motion_wf, run_inputs, target_wf, field):
@@ -535,6 +562,9 @@ def _init_space_buffers(
     -------
     buffers
         ``IdentityInterface`` nodes with ``bold`` and ``bold_mask``, keyed by space key.
+    generation
+        How fMRIPrep's processing was replayed for the generated spaces, or ``None`` if
+        every space was collected.
 
     """
     from nipype.interfaces import utility as niu
@@ -560,7 +590,7 @@ def _init_space_buffers(
         )
 
     if not plan.generated:
-        return buffers
+        return buffers, None
 
     generation = _resolve_generation(
         bold_file=bold_file,
@@ -574,7 +604,7 @@ def _init_space_buffers(
         stc=generation.stc,
         stc_skip_vols=generation.stc_skip_vols,
     )
-    workflow.__desc__ += bold_minimal_wf.__desc__
+    _absorb_desc(workflow, bold_minimal_wf)
     for space_plan in plan.generated:
         bold_resample_wf = _init_generate_wf(
             plan=space_plan,
@@ -584,7 +614,7 @@ def _init_space_buffers(
             run_inputs=run_inputs,
             omp_nthreads=omp_nthreads,
         )
-        workflow.__desc__ += bold_resample_wf.__desc__
+        _absorb_desc(workflow, bold_resample_wf)
         workflow.connect([
             (bold_minimal_wf, bold_resample_wf, [
                 ('outputnode.bold_minimal', 'inputnode.bold_minimal'),
@@ -595,17 +625,131 @@ def _init_space_buffers(
             ]),
         ])  # fmt:skip
 
-    return buffers
+    return buffers, generation
 
 
 @dataclasses.dataclass(frozen=True)
 class _Generation:
     """How fMRIPrep processed a run, to replay when generating its output spaces."""
 
+    #: Slice-timing decision (:class:`~fmripost_aroma.utils.planning.StcDecision`)
     stc: object
     stc_skip_vols: int | None
     jacobian: bool
     fallback_trt: float | str | None
+    #: Where the Jacobian decision came from
+    jacobian_source: str = 'no fieldmap'
+
+
+def denoised_provenance(
+    space_plan,
+    *,
+    bold_file,
+    metadata,
+    run_inputs,
+    generation,
+    dummy_scans,
+):
+    """Return the sidecar and the source files of the denoised series of one space.
+
+    A collected series keeps the timing fMRIPrep recorded in its sidecar. A generated
+    series gets timing from the raw metadata and the replayed slice-timing decision,
+    and records where that decision and the Jacobian decision came from.
+
+    Returns
+    -------
+    sidecar
+        Metadata of the denoised series, without ``Sources``.
+    sources
+        Paths of the files the series was computed from, before ICA-AROMA's mixing
+        matrix and classifications.
+
+    """
+    from fmripost_aroma.utils import fmriprep_records as records
+    from fmripost_aroma.utils.sidecars import (
+        collected_timing,
+        denoised_metadata,
+        timing_metadata,
+    )
+
+    if space_plan.action == 'collect':
+        sidecar_file = _sidecar_path(space_plan.bold)
+        fmriprep_sidecar = None
+        if sidecar_file.is_file():
+            fmriprep_sidecar = records.load_sidecars([sidecar_file])[str(sidecar_file)]
+
+        sidecar = denoised_metadata(
+            collected_timing(fmriprep_sidecar) or _raw_timing(metadata),
+            dummy_scans=dummy_scans.count,
+            dummy_scans_source=dummy_scans.source,
+        )
+        # Denoising selects and reconstructs voxels with the mask
+        return sidecar, [space_plan.bold, space_plan.mask]
+
+    stc = generation.stc
+    timing = timing_metadata(
+        metadata,
+        slice_timing_corrected=stc.apply,
+        start_time=stc.tzero if stc.apply else None,
+    )
+    sidecar = denoised_metadata(
+        timing,
+        dummy_scans=dummy_scans.count,
+        dummy_scans_source=dummy_scans.source,
+        stc_source=stc.source,
+        jacobian=generation.jacobian if run_inputs.fmap_id else None,
+        jacobian_source=generation.jacobian_source if run_inputs.fmap_id else None,
+    )
+
+    # fMRIPrep's boldref mask is resampled into each space, for denoising
+    sources = [bold_file, run_inputs.bold_mask, run_inputs.hmc]
+    if space_plan.kind != 'func':
+        sources += list(run_inputs.coreg_chain or ())
+
+    if space_plan.kind == 'template':
+        sources.append(space_plan.anat2std)
+
+    if run_inputs.fmap_id:
+        from fmripost_aroma.workflows.resampling import _listify
+
+        sources += [run_inputs.run2fmap, *_listify(run_inputs.fieldmap['coeffs'])]
+
+    return sidecar, sources
+
+
+def _absorb_desc(workflow, child):
+    """Move a nested workflow's boilerplate into its parent's, in order.
+
+    The citation boilerplate also visits nested workflows, so the text is cleared
+    from ``child`` to be written once.
+    """
+    workflow.__desc__ = (workflow.__desc__ or '') + (child.__desc__ or '')
+    child.__desc__ = ''
+
+
+def _sidecar_path(image):
+    """Return the JSON sidecar path of a NIfTI image.
+
+    Examples
+    --------
+    >>> str(_sidecar_path('/data/sub-01_bold.nii.gz'))
+    '/data/sub-01_bold.json'
+    >>> str(_sidecar_path('/data/sub-01_bold.nii'))
+    '/data/sub-01_bold.json'
+
+    """
+    path = Path(image)
+    stem = path.name.removesuffix('.gz').removesuffix('.nii')
+    return path.with_name(f'{stem}.json')
+
+
+def _raw_timing(metadata):
+    """Timing of a series whose slice-timing correction is unrecorded: no STC fields."""
+    return {
+        key: metadata[key]
+        for key in ('RepetitionTime', 'VolumeTiming', 'DelayTime', 'AcquisitionDuration')
+        if key in metadata
+    }
 
 
 def _resolve_generation(*, bold_file, metadata, run_inputs, fmriprep_dirs):
@@ -669,6 +813,7 @@ def _resolve_generation(*, bold_file, metadata, run_inputs, fmriprep_dirs):
         stc_skip_vols=stc_skip_vols,
         jacobian=jacobian.apply,
         fallback_trt=agreed_setting(configs, 'workflow', 'fallback_total_readout_time'),
+        jacobian_source=jacobian.source,
     )
 
 

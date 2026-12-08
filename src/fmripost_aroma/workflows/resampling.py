@@ -125,7 +125,12 @@ def init_bold_minimal_wf(
 
     if not stc.apply:
         workflow.connect([(validate_bold, outputnode, [('out_file', 'bold_minimal')])])
-        workflow.__desc__ = ''
+        reason = (
+            'as requested with `--fmriprep-stc off`'
+            if stc.source == 'override'
+            else 'as *fMRIPrep* had not corrected it'
+        )
+        workflow.__desc__ = f'The raw BOLD series was not slice-time corrected, {reason}. '
         return workflow
 
     from fmriprep.workflows.bold.stc import TShift
@@ -154,9 +159,12 @@ def init_bold_minimal_wf(
         (validate_bold, copy_xform, [('out_file', 'hdr_file')]),
         (copy_xform, outputnode, [('out_file', 'bold_minimal')]),
     ])  # fmt:skip
+    reason = (
+        'as requested with `--fmriprep-stc on`' if stc.source == 'override' else 'as by *fMRIPrep*'
+    )
     workflow.__desc__ = (
         f'The raw BOLD series was slice-time corrected to {stc.tzero:0.3g}s with '
-        '`3dTshift` from AFNI [@afni, RRID:SCR_005927], as by *fMRIPrep*. '
+        f'`3dTshift` from AFNI [@afni, RRID:SCR_005927], {reason}. '
     )
     return workflow
 
@@ -245,7 +253,10 @@ def init_bold_resample_wf(
     if anat2std:
         resample.inputs.anat2std_xfm = anat2std[0]
 
-    sdc = ''
+    sdc = (
+        ' No susceptibility distortion correction was applied, as *fMRIPrep* '
+        'had not applied a fieldmap to this run.'
+    )
     if run_inputs.fmap_id:
         resample.inputs.run2fmap_xfm = run_inputs.run2fmap
         resample.inputs.fmap_coeffs = list(_listify(run_inputs.fieldmap['coeffs']))
@@ -292,10 +303,20 @@ def init_bold_resample_wf(
     ])  # fmt:skip
 
     workflow.__desc__ = (
-        f'The BOLD series was resampled to {plan.key} in a single step with *nipost*, '
+        f'The BOLD series was resampled to {plan.key} in a single step with *nipost* '
+        f'{_nipost_version()}, '
         f"combining {_chain_description(plan.kind)} with *fMRIPrep*'s transforms.{sdc}\n"
     )
     return workflow
+
+
+def _nipost_version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return f'(version {version("nipost")})'
+    except PackageNotFoundError:  # pragma: no cover
+        return '(version unknown)'
 
 
 def _chain_description(kind: str) -> str:

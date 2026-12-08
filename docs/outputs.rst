@@ -66,6 +66,49 @@ Derivative data are written to
 ``<output dir>/sub-<label>/``.
 The `BIDS Derivatives`_ specification describes the naming and metadata conventions we follow.
 
+Denoised BOLD series
+~~~~~~~~~~~~~~~~~~~~
+
+Each denoised series is written in every output space with a ``desc`` of the
+denoising method (``nonaggrDenoised``, ``aggrDenoised`` or ``orthaggrDenoised``)::
+
+  sub-<label>/
+    func/
+      sub-<label>_[specifiers]_space-<space>_desc-<method>Denoised_bold.nii.gz
+      sub-<label>_[specifiers]_space-<space>_desc-<method>Denoised_bold.json
+
+Its JSON sidecar records how the series was made:
+
+``Sources``
+    BIDS URIs of the files the series was computed from.
+    For a series collected from *fMRIPrep*, its preprocessed BOLD series and brain mask;
+    for one fMRIPost-AROMA generated, the raw BOLD series, *fMRIPrep*'s brain mask of
+    the BOLD reference, and every transform applied to it (head motion,
+    coregistration, normalization and, with a fieldmap, the fieldmap transform and
+    coefficients).
+    Both also list ICA-AROMA's mixing matrix (``desc-melodic_mixing.tsv``) and
+    component classifications (``desc-aroma_metrics.tsv``).
+``RepetitionTime`` (or ``VolumeTiming``), ``DelayTime``, ``AcquisitionDuration``
+    Timing of the series, as *fMRIPrep* writes it.
+``SliceTimingCorrected``, ``StartTime``
+    Whether the series was slice-timing corrected and, if so, the time each volume
+    was corrected to.
+``SliceTimingCorrectionSource``
+    For a generated series, where the slice-timing decision came from:
+    *fMRIPrep*'s sidecars (``sidecars``), its ``fmriprep.toml`` (``fmriprep.toml``),
+    or ``--fmriprep-stc`` (``override``).
+``JacobianModulated``, ``JacobianModulationSource``
+    For a generated series that was corrected with a fieldmap, whether the correction
+    was modulated by the Jacobian of the fieldmap, and where that decision came from.
+``NonSteadyStateVolumes``, ``NonSteadyStateVolumesSource``
+    The number of initial volumes ICA-AROMA and denoising skipped, and where that
+    number came from: ``--dummy-scans`` (``user``), the non-steady-state columns of
+    the confounds (``confounds``), ``fmriprep.toml``, or detection (``detected``).
+
+``dataset_description.json`` lists, in ``GeneratedBy``, fMRIPost-AROMA, the version of
+*nipost* that resampled any series fMRIPost-AROMA generated, and the *fMRIPrep* run
+whose derivatives were used.
+
 
 ICA derivatives
 ~~~~~~~~~~~~~~~

@@ -31,7 +31,7 @@ from niworkflows.utils.images import dseg_label
 
 from fmripost_aroma.config import DEFAULT_MEMORY_MIN_GB
 from fmripost_aroma.interfaces.bids import DerivativesDataSink
-from fmripost_aroma.interfaces.misc import ApplyTransforms
+from fmripost_aroma.interfaces.nipost import NiPostResampleImage
 
 
 def init_func_fit_reports_wf(
@@ -43,8 +43,6 @@ def init_func_fit_reports_wf(
 
     Parameters
     ----------
-    freesurfer : :obj:`bool`
-        FreeSurfer was enabled
     output_dir : :obj:`str`
         Directory in which to save derivatives
     name : :obj:`str`
@@ -54,6 +52,14 @@ def init_func_fit_reports_wf(
     ------
     source_file
         Input BOLD images
+    bold_mni6
+        BOLD series in MNI152NLin6Asym (res-2)
+    bold_mask_mni6
+        Its brain mask, whose grid the segmentation is resampled to
+    anat_dseg
+        Anatomical tissue segmentation
+    anat2std_xfm
+        Anatomical-to-MNI152NLin6Asym transform
     """
     from nireports.interfaces.reporting.base import (
         SimpleBeforeAfterRPT as SimpleBeforeAfter,
@@ -67,6 +73,7 @@ def init_func_fit_reports_wf(
     inputfields = [
         'source_file',
         'bold_mni6',
+        'bold_mask_mni6',
         'anat_dseg',
         'anat2std_xfm',
     ]
@@ -80,17 +87,17 @@ def init_func_fit_reports_wf(
     )
     workflow.connect([(inputnode, calculate_mean_bold, [('bold_mni6', 'bold_file')])])
 
-    # Warp the tissue segmentation to MNI
+    # Warp the tissue segmentation to MNI152NLin6Asym, onto the grid of the BOLD series
     dseg_to_mni6 = pe.Node(
-        ApplyTransforms(interpolation='GenericLabel'),
+        NiPostResampleImage(order=0, output_dtype='uint8'),
         name='dseg_to_mni6',
         mem_gb=1,
     )
     workflow.connect([
         (inputnode, dseg_to_mni6, [
-            ('anat_dseg', 'input_image'),
+            ('anat_dseg', 'in_file'),
             ('anat2std_xfm', 'transforms'),
-            ('bold_mni6', 'reference_image'),
+            ('bold_mask_mni6', 'target_ref'),
         ]),
     ])  # fmt:skip
 
@@ -100,7 +107,7 @@ def init_func_fit_reports_wf(
         mem_gb=DEFAULT_MEMORY_MIN_GB,
     )
     mni6_wm.inputs.label = 2  # BIDS default is WM=2
-    workflow.connect([(dseg_to_mni6, mni6_wm, [('output_image', 'in_seg')])])
+    workflow.connect([(dseg_to_mni6, mni6_wm, [('out_file', 'in_seg')])])
 
     # EPI-MNI registration
     epi_mni_report = pe.Node(
