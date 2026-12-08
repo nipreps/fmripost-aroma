@@ -103,6 +103,10 @@ def init_ica_aroma_wf(
         Dictionary describing the ICA-AROMA run
     aroma_confounds
         TSV of confounds identified as noise by ICA-AROMA
+    mixing_file
+        The mixing matrix, as written to the output directory
+    metrics_file
+        The component classifications, as written to the output directory
     """
 
     from nipype.interfaces import fsl
@@ -143,6 +147,8 @@ in the corresponding confounds file.
                 'aroma_features',
                 'features_metadata',
                 'aroma_confounds',
+                'mixing_file',
+                'metrics_file',
             ],
         ),
         name='outputnode',
@@ -330,7 +336,10 @@ in the corresponding confounds file.
         run_without_submitting=True,
         mem_gb=config.DEFAULT_MEMORY_MIN_GB,
     )
-    workflow.connect([(convert_to_tsv, ds_mixing, [('out_file', 'in_file')])])
+    workflow.connect([
+        (convert_to_tsv, ds_mixing, [('out_file', 'in_file')]),
+        (ds_mixing, outputnode, [('out_file', 'mixing_file')]),
+    ])  # fmt:skip
 
     ds_aroma_features = pe.Node(
         DerivativesDataSink(
@@ -351,6 +360,7 @@ in the corresponding confounds file.
             ('aroma_features', 'in_file'),
             ('aroma_metadata', 'meta_dict'),
         ]),
+        (ds_aroma_features, outputnode, [('out_file', 'metrics_file')]),
     ])  # fmt:skip
 
     ds_aroma_confounds = pe.Node(
@@ -394,7 +404,16 @@ in the corresponding confounds file.
     return workflow
 
 
-def init_denoise_wf(bold_file, metadata, *, entities=None, carpetplots=True, name=None):
+def init_denoise_wf(
+    bold_file,
+    metadata,
+    *,
+    entities=None,
+    carpetplots=True,
+    sidecar=None,
+    sources=None,
+    name=None,
+):
     """Build a workflow that denoises a BOLD series using AROMA confounds.
 
     It denoises the series of one output space, with the mixing matrix and
@@ -411,10 +430,19 @@ def init_denoise_wf(bold_file, metadata, *, entities=None, carpetplots=True, nam
     carpetplots
         Whether to plot carpet plots. The carpet-plot parcellation is warped into
         MNI152NLin6Asym, so this is only valid for series in that space.
+    sidecar
+        Metadata of the denoised series (see
+        :func:`~fmripost_aroma.workflows.base.denoised_provenance`), without
+        ``Sources``.
+    sources
+        Paths of the files the series was computed from. ICA-AROMA's mixing matrix
+        and classifications (``mixing_file`` and ``metrics_file``) are added, and all
+        are written to ``Sources`` as BIDS URIs.
     name
         Workflow name; by default, derived from ``bold_file``.
 
     """
+    from fmriprep.interfaces.bids import BIDSURI
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
     from fmripost_aroma.interfaces.confounds import ICADenoise
@@ -431,11 +459,31 @@ def init_denoise_wf(bold_file, metadata, *, entities=None, carpetplots=True, nam
                 'confounds_file',
                 'mixing',
                 'classifications',
+                'mixing_file',
+                'metrics_file',
                 'skip_vols',
             ],
         ),
         name='inputnode',
     )
+
+    # Sources of the denoised series, as BIDS URIs of the datasets they belong to
+    source_uris = pe.Node(
+        BIDSURI(
+            numinputs=3,
+            dataset_links=getattr(config.execution, 'dataset_links', None) or {},
+            out_dir=str(config.execution.output_dir),
+        ),
+        name='source_uris',
+        run_without_submitting=True,
+    )
+    source_uris.inputs.in1 = [str(path) for path in sources or [] if path]
+    workflow.connect([
+        (inputnode, source_uris, [
+            ('mixing_file', 'in2'),
+            ('metrics_file', 'in3'),
+        ]),
+    ])  # fmt:skip
 
     rm_non_steady_state = pe.Node(
         niu.Function(function=_remove_volumes, output_names=['bold_cut']),
@@ -508,7 +556,13 @@ def init_denoise_wf(bold_file, metadata, *, entities=None, carpetplots=True, nam
             run_without_submitting=True,
             mem_gb=config.DEFAULT_MEMORY_MIN_GB,
         )
-        workflow.connect([(add_non_steady_state, ds_denoised, [('bold_add', 'in_file')])])
+        if sidecar:
+            ds_denoised.inputs.meta_dict = dict(sidecar)
+
+        workflow.connect([
+            (add_non_steady_state, ds_denoised, [('bold_add', 'in_file')]),
+            (source_uris, ds_denoised, [('out', 'Sources')]),
+        ])  # fmt:skip
 
         if not carpetplots:
             continue

@@ -1,0 +1,443 @@
+"""Tests for the sidecars, sources and boilerplate of the denoised outputs."""
+
+import json
+from importlib.metadata import version
+from pathlib import Path
+
+import pytest
+
+from fmripost_aroma import config
+from fmripost_aroma.utils.collect import RunInputs
+from fmripost_aroma.utils.planning import DummyScans, SpacePlan, StcDecision
+from fmripost_aroma.utils.sidecars import denoised_metadata, timing_metadata
+from fmripost_aroma.workflows.base import _Generation, denoised_provenance
+
+METADATA = {'RepetitionTime': 2.0, 'SliceTiming': [0.0, 0.5, 1.0, 1.5]}
+STC = StcDecision(apply=True, tzero=0.75, slice_timing=(0.0, 0.5, 1.0, 1.5), source='sidecars')
+NO_STC = StcDecision(apply=False, tzero=None, slice_timing=None, source='fmriprep.toml')
+DUMMY = DummyScans(count=3, source='detected')
+
+
+def test_timing_requires_start_time():
+    with pytest.raises(ValueError, match='needs its StartTime'):
+        timing_metadata(METADATA, slice_timing_corrected=True)
+
+
+def test_timing_ignores_full_acquisition():
+    """No DelayTime when the slices fill the repetition time."""
+    timing = timing_metadata(
+        {'RepetitionTime': 2.0, 'SliceTiming': [0.0, 0.5, 1.0, 1.5]},
+        slice_timing_corrected=False,
+    )
+    assert timing == {'RepetitionTime': 2.0, 'SliceTimingCorrected': False}
+
+
+def test_timing_matches_fmriprep_unrounded():
+    """Values are computed as fMRIPrep's prepare_timing_parameters does, unrounded."""
+    slice_timing = [0.0, 0.1234567, 0.2469134, 0.3703701]
+    timing = timing_metadata(
+        {'RepetitionTime': 2.0, 'SliceTiming': slice_timing},
+        slice_timing_corrected=False,
+    )
+    assert timing['DelayTime'] == 2.0 - (slice_timing[-1] + (slice_timing[1] - slice_timing[0]))
+    timing = timing_metadata(
+        {'VolumeTiming': [0.0, 2.0], 'SliceTiming': slice_timing},
+        slice_timing_corrected=False,
+    )
+    assert timing['AcquisitionDuration'] == slice_timing[-1] + (slice_timing[1] - slice_timing[0])
+
+
+def test_denoised_metadata_with_jacobian():
+    metadata = denoised_metadata(
+        {'RepetitionTime': 2.0},
+        dummy_scans=0,
+        dummy_scans_source='user',
+        stc_source='override',
+        jacobian=True,
+        jacobian_source='estimator',
+    )
+    assert metadata == {
+        'RepetitionTime': 2.0,
+        'SliceTimingCorrectionSource': 'override',
+        'JacobianModulated': True,
+        'JacobianModulationSource': 'estimator',
+        'NonSteadyStateVolumes': 0,
+        'NonSteadyStateVolumesSource': 'user',
+    }
+
+
+def _run_inputs(tmp_path, **kwargs):
+    values = {
+        'bold_file': str(tmp_path / 'sub-01_task-rest_bold.nii.gz'),
+        'entities': {'subject': '01', 'task': 'rest'},
+        'hmc': str(tmp_path / 'hmc.txt'),
+        'coreg_chain': (str(tmp_path / 'run2session.txt'), str(tmp_path / 'session2anat.txt')),
+        'bold_mask': str(tmp_path / 'boldref_mask.nii.gz'),
+    }
+    values.update(kwargs)
+    return RunInputs(**values)
+
+
+def _generated(kind):
+    return SpacePlan(
+        space='MNI152NLin6Asym' if kind == 'template' else 'T1w',
+        spec={'res': '2'} if kind == 'template' else {},
+        action='generate',
+        kind=kind,
+        anat2std='anat2mni6.h5' if kind == 'template' else None,
+    )
+
+
+def test_provenance_of_collected_series(tmp_path):
+    """A collected series keeps the timing fMRIPrep recorded."""
+    bold = tmp_path / 'sub-01_task-rest_space-T1w_desc-preproc_bold.nii.gz'
+    bold.with_name(bold.name.replace('.nii.gz', '.json')).write_text(
+        json.dumps(
+            {
+                'RepetitionTime': 2.0,
+                'SliceTimingCorrected': True,
+                'StartTime': 0.75,
+                'SkullStripped': False,
+            },
+        ),
+    )
+    space_plan = SpacePlan(
+        space='T1w',
+        spec={},
+        action='collect',
+        kind='anat',
+        bold=str(bold),
+        mask='mask.nii.gz',
+    )
+
+    sidecar, sources = denoised_provenance(
+        space_plan,
+        bold_file=str(tmp_path / 'sub-01_task-rest_bold.nii.gz'),
+        metadata=METADATA,
+        run_inputs=_run_inputs(tmp_path),
+        generation=None,
+        dummy_scans=DUMMY,
+    )
+    assert sidecar == {
+        'RepetitionTime': 2.0,
+        'SliceTimingCorrected': True,
+        'StartTime': 0.75,
+        'NonSteadyStateVolumes': 3,
+        'NonSteadyStateVolumesSource': 'detected',
+    }
+    assert sources == [str(bold), 'mask.nii.gz']
+
+
+def test_provenance_of_collected_series_without_sidecar(tmp_path):
+    """Without fMRIPrep's sidecar, nothing is claimed about slice-timing correction."""
+    bold = str(tmp_path / 'sub-01_task-rest_space-T1w_desc-preproc_bold.nii.gz')
+    space_plan = SpacePlan(
+        space='T1w',
+        spec={},
+        action='collect',
+        kind='anat',
+        bold=bold,
+        mask='mask.nii.gz',
+    )
+
+    sidecar, sources = denoised_provenance(
+        space_plan,
+        bold_file=bold,
+        metadata=METADATA,
+        run_inputs=_run_inputs(tmp_path),
+        generation=None,
+        dummy_scans=DUMMY,
+    )
+    assert sidecar == {
+        'RepetitionTime': 2.0,
+        'NonSteadyStateVolumes': 3,
+        'NonSteadyStateVolumesSource': 'detected',
+    }
+    assert sources == [bold, 'mask.nii.gz']
+
+
+def test_provenance_of_generated_template_series(tmp_path):
+    run_inputs = _run_inputs(
+        tmp_path,
+        fmap_id='auto00000',
+        run2fmap='run2fmap.txt',
+        fieldmap={'coeffs': ['coeff0.nii.gz', 'coeff1.nii.gz']},
+    )
+    generation = _Generation(
+        stc=STC,
+        stc_skip_vols=3,
+        jacobian=True,
+        fallback_trt=None,
+        jacobian_source='estimator',
+    )
+
+    sidecar, sources = denoised_provenance(
+        _generated('template'),
+        bold_file=run_inputs.bold_file,
+        metadata=METADATA,
+        run_inputs=run_inputs,
+        generation=generation,
+        dummy_scans=DUMMY,
+    )
+    assert sidecar == {
+        'RepetitionTime': 2.0,
+        'SliceTimingCorrected': True,
+        'StartTime': 0.75,
+        'SliceTimingCorrectionSource': 'sidecars',
+        'JacobianModulated': True,
+        'JacobianModulationSource': 'estimator',
+        'NonSteadyStateVolumes': 3,
+        'NonSteadyStateVolumesSource': 'detected',
+    }
+    assert sources == [
+        run_inputs.bold_file,
+        run_inputs.bold_mask,
+        run_inputs.hmc,
+        *run_inputs.coreg_chain,
+        'anat2mni6.h5',
+        'run2fmap.txt',
+        'coeff0.nii.gz',
+        'coeff1.nii.gz',
+    ]
+
+
+@pytest.mark.parametrize(
+    ('kind', 'n_coreg'),
+    [('anat', 2), ('func', 0)],
+)
+def test_provenance_of_generated_series_without_fieldmap(tmp_path, kind, n_coreg):
+    run_inputs = _run_inputs(tmp_path)
+    generation = _Generation(stc=NO_STC, stc_skip_vols=None, jacobian=False, fallback_trt=None)
+
+    sidecar, sources = denoised_provenance(
+        _generated(kind),
+        bold_file=run_inputs.bold_file,
+        metadata=METADATA,
+        run_inputs=run_inputs,
+        generation=generation,
+        dummy_scans=DUMMY,
+    )
+    assert sidecar['SliceTimingCorrected'] is False
+    assert 'StartTime' not in sidecar
+    assert sidecar['SliceTimingCorrectionSource'] == 'fmriprep.toml'
+    # Without a fieldmap, there is no Jacobian decision to record
+    assert 'JacobianModulated' not in sidecar
+    assert sources == [
+        run_inputs.bold_file,
+        run_inputs.bold_mask,
+        run_inputs.hmc,
+        *list(run_inputs.coreg_chain)[:n_coreg],
+    ]
+
+
+def test_denoise_wf_writes_sidecar_and_sources(tmp_path, monkeypatch):
+    """Sources are BIDS URIs, ICA-AROMA's outputs included, and the sidecar is written."""
+    from fmriprep.workflows.tests import mock_config
+
+    from fmripost_aroma.workflows.aroma import init_denoise_wf
+
+    raw_dir = tmp_path / 'raw'
+    out_dir = tmp_path / 'out'
+    raw_bold = raw_dir / 'sub-01' / 'func' / 'sub-01_task-rest_bold.nii.gz'
+    mixing = out_dir / 'sub-01' / 'func' / 'sub-01_task-rest_desc-melodic_mixing.tsv'
+    metrics = out_dir / 'sub-01' / 'func' / 'sub-01_task-rest_desc-aroma_metrics.tsv'
+    sidecar = {'RepetitionTime': 2.0, 'SliceTimingCorrected': False}
+
+    with mock_config():
+        config.execution.output_dir = out_dir
+        monkeypatch.setattr(
+            config.execution,
+            'dataset_links',
+            {'raw': str(raw_dir)},
+            raising=False,
+        )
+        config.workflow.denoise_method = ['nonaggr', 'aggr']
+        workflow = init_denoise_wf(
+            bold_file=str(raw_bold),
+            metadata={'RepetitionTime': 2.0},
+            carpetplots=False,
+            sidecar=sidecar,
+            sources=[raw_bold, None],  # Missing inputs are dropped
+        )
+
+    for method in ('nonaggr', 'aggr'):
+        sink = workflow.get_node(f'ds_denoised_{method}')
+        assert sink.inputs.meta_dict == sidecar
+        edges = workflow._graph.get_edge_data(workflow.get_node('source_uris'), sink)
+        assert edges['connect'] == [('out', 'Sources')]
+
+    source_uris = workflow.get_node('source_uris')
+    assert source_uris.inputs.in1 == [str(raw_bold)]
+    edges = workflow._graph.get_edge_data(workflow.get_node('inputnode'), source_uris)
+    assert edges['connect'] == [('mixing_file', 'in2'), ('metrics_file', 'in3')]
+
+    # DerivativesDataSink gives out_file as a list
+    source_uris.inputs.in2 = [str(mixing)]
+    source_uris.inputs.in3 = [str(metrics)]
+    result = source_uris.interface.run()
+    assert result.outputs.out == [
+        'bids:raw:sub-01/func/sub-01_task-rest_bold.nii.gz',
+        'bids::sub-01/func/sub-01_task-rest_desc-melodic_mixing.tsv',
+        'bids::sub-01/func/sub-01_task-rest_desc-aroma_metrics.tsv',
+    ]
+
+
+def test_ica_aroma_wf_exposes_written_files(tmp_path):
+    from fmriprep.workflows.tests import mock_config
+
+    from fmripost_aroma.workflows.aroma import init_ica_aroma_wf
+
+    with mock_config():
+        config.execution.output_dir = tmp_path / 'out'
+        config.workflow.denoise_method = ['nonaggr']
+        config.workflow.melodic_dim = -200
+        config.workflow.err_on_warn = False
+        config.seeds.init()
+        workflow = init_ica_aroma_wf(
+            bold_file='sub-01_task-rest_bold.nii.gz',
+            metadata={'RepetitionTime': 2.0},
+            mem_gb={'resampled': 1},
+        )
+
+    outputnode = workflow.get_node('outputnode')
+    for sink, field in [('ds_mixing', 'mixing_file'), ('ds_aroma_features', 'metrics_file')]:
+        edges = workflow._graph.get_edge_data(workflow.get_node(sink), outputnode)
+        assert ('out_file', field) in edges['connect']
+
+
+def test_fit_reports_resample_dseg_with_nipost():
+    from fmripost_aroma.interfaces.nipost import NiPostResampleImage
+    from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
+
+    workflow = init_func_fit_reports_wf(output_dir='/out')
+    dseg_to_mni6 = workflow.get_node('dseg_to_mni6')
+    assert isinstance(dseg_to_mni6.interface, NiPostResampleImage)
+    assert dseg_to_mni6.inputs.order == 0
+    assert dseg_to_mni6.inputs.output_dtype == 'uint8'
+    edges = workflow._graph.get_edge_data(workflow.get_node('inputnode'), dseg_to_mni6)
+    assert sorted(edges['connect']) == [
+        ('anat2std_xfm', 'transforms'),
+        ('anat_dseg', 'in_file'),
+        ('bold_mask_mni6', 'target_ref'),
+    ]
+
+
+def test_carpetplot_resamples_parcellation_with_nipost():
+    from fmripost_aroma.interfaces.nipost import NiPostResampleImage
+    from fmripost_aroma.workflows.confounds import init_carpetplot_wf
+
+    workflow = init_carpetplot_wf(mem_gb=1, metadata={'RepetitionTime': 2.0}, cifti_output=False)
+    resample_parc = workflow.get_node('resample_parc')
+    assert isinstance(resample_parc.interface, NiPostResampleImage)
+    assert resample_parc.inputs.order == 0
+    assert Path(resample_parc.inputs.in_file).name == (
+        'tpl-MNI152NLin2009cAsym_res-01_desc-carpet_dseg.nii.gz'
+    )
+    assert [Path(xfm).name for xfm in resample_parc.inputs.transforms] == [
+        'tpl-MNI152NLin6Asym_from-MNI152NLin2009cAsym_mode-image_xfm.h5',
+    ]
+    edges = workflow._graph.get_edge_data(workflow.get_node('inputnode'), resample_parc)
+    assert edges['connect'] == [('bold_mask', 'target_ref')]
+
+
+def test_write_derivative_description(tmp_path):
+    """fMRIPrep's GeneratedBy is kept, and nipost's is added."""
+    from fmripost_aroma.utils.bids import write_derivative_description
+
+    raw = tmp_path / 'raw'
+    fmriprep = tmp_path / 'fmriprep'
+    out = tmp_path / 'out'
+    for path in (raw, fmriprep, out):
+        path.mkdir()
+
+    (raw / 'dataset_description.json').write_text(
+        json.dumps({'Name': 'raw', 'BIDSVersion': '1.9.0'}),
+    )
+    (fmriprep / 'dataset_description.json').write_text(
+        json.dumps({'GeneratedBy': [{'Name': 'fMRIPrep', 'Version': '23.2.2'}]}),
+    )
+
+    write_derivative_description(
+        raw,
+        out,
+        dataset_links={'input': raw, 'templateflow': tmp_path, 'fmriprep': fmriprep},
+    )
+    description = json.loads((out / 'dataset_description.json').read_text())
+    assert [entry['Name'] for entry in description['GeneratedBy']] == [
+        'fMRIPost-AROMA',
+        'nipost',
+        'fMRIPrep',
+    ]
+    assert description['GeneratedBy'][1]['Version'] == version('nipost')
+    assert description['DatasetLinks']['fmriprep'] == str(fmriprep)
+    assert description['DatasetLinks']['templateflow'].startswith('https://')
+
+
+def test_write_derivative_description_without_links(tmp_path):
+    from fmripost_aroma.utils.bids import write_derivative_description
+
+    (tmp_path / 'dataset_description.json').write_text(json.dumps({'Name': 'raw'}))
+    out = tmp_path / 'out'
+    out.mkdir()
+    write_derivative_description(tmp_path, out)
+    description = json.loads((out / 'dataset_description.json').read_text())
+    assert [entry['Name'] for entry in description['GeneratedBy']] == ['fMRIPost-AROMA', 'nipost']
+
+
+@pytest.fixture
+def touched(tmp_path):
+    """Empty files, for inputs that must exist."""
+    for name in ('bold.nii.gz', 'hmc.txt', 'boldref.nii.gz', 'mask.nii.gz', 'target.nii.gz'):
+        (tmp_path / name).write_text('')
+
+    return tmp_path
+
+
+def test_boilerplate_names_nipost_and_sdc(touched):
+    tmp_path = touched
+    from fmripost_aroma.workflows.resampling import TargetGrid, init_bold_resample_wf
+
+    run_inputs = RunInputs(
+        bold_file=str(tmp_path / 'bold.nii.gz'),
+        entities={'subject': '01'},
+        hmc=str(tmp_path / 'hmc.txt'),
+        boldrefs={'run': str(tmp_path / 'boldref.nii.gz')},
+        bold_mask=str(tmp_path / 'mask.nii.gz'),
+    )
+    workflow = init_bold_resample_wf(
+        metadata=METADATA,
+        run_inputs=run_inputs,
+        plan=SpacePlan(space='boldref', spec={}, action='generate', kind='func'),
+        target=TargetGrid(fixed_image=str(tmp_path / 'target.nii.gz')),
+        jacobian=False,
+    )
+    assert f'*nipost* (version {version("nipost")})' in workflow.__desc__
+    assert 'No susceptibility distortion correction was applied' in workflow.__desc__
+
+
+@pytest.mark.parametrize(
+    ('stc', 'expected'),
+    [
+        (NO_STC, 'not slice-time corrected, as *fMRIPrep* had not corrected it.'),
+        (
+            StcDecision(apply=False, tzero=None, slice_timing=None, source='override'),
+            'not slice-time corrected, as requested with `--fmriprep-stc off`.',
+        ),
+        (STC, 'corrected to 0.75s with `3dTshift` from AFNI [@afni, RRID:SCR_005927], as by'),
+        (
+            StcDecision(apply=True, tzero=0.75, slice_timing=STC.slice_timing, source='override'),
+            'as requested with `--fmriprep-stc on`.',
+        ),
+    ],
+)
+def test_boilerplate_describes_stc(touched, stc, expected):
+    tmp_path = touched
+    from fmripost_aroma.workflows.resampling import init_bold_minimal_wf
+
+    workflow = init_bold_minimal_wf(
+        bold_file=str(tmp_path / 'bold.nii.gz'),
+        metadata=METADATA,
+        stc=stc,
+        stc_skip_vols=2 if stc.apply else None,
+    )
+    assert expected in workflow.__desc__

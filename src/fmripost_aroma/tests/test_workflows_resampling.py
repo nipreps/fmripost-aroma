@@ -112,7 +112,7 @@ def test_minimal_wf_without_stc(files):
         stc_skip_vols=None,
     )
     assert set(workflow.list_node_names()) == {'validate_bold', 'outputnode'}
-    assert workflow.__desc__ == ''
+    assert 'was not slice-time corrected, as *fMRIPrep* had not' in workflow.__desc__
 
 
 def test_minimal_wf_requires_dummy_scans_for_stc(files):

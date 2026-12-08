@@ -228,7 +228,7 @@ def init_carpetplot_wf(
 
     from fmripost_aroma.config import DEFAULT_MEMORY_MIN_GB
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
-    from fmripost_aroma.interfaces.misc import ApplyTransforms
+    from fmripost_aroma.interfaces.nipost import NiPostResampleImage
 
     inputnode = pe.Node(
         niu.IdentityInterface(
@@ -277,11 +277,11 @@ def init_carpetplot_wf(
     parcels = pe.Node(niu.Function(function=_carpet_parcellation), name='parcels')
     parcels.inputs.nifti = not cifti_output
 
-    # Warp segmentation into MNI152NLin6Asym space
+    # Warp the segmentation into MNI152NLin6Asym, onto the grid of the BOLD series.
+    # Nearest-neighbor interpolation keeps the labels (0-255) intact.
     resample_parc = pe.Node(
-        ApplyTransforms(
-            dimension=3,
-            input_image=str(
+        NiPostResampleImage(
+            in_file=str(
                 get_template(
                     'MNI152NLin2009cAsym',
                     resolution=1,
@@ -301,8 +301,8 @@ def init_carpetplot_wf(
                     ),
                 ),
             ],
-            interpolation='GenericLabel',
-            args='-u int',
+            order=0,
+            output_dtype='uint8',
         ),
         name='resample_parc',
     )
@@ -312,13 +312,13 @@ def init_carpetplot_wf(
         workflow.connect(inputnode, 'cifti_bold', conf_plot, 'in_cifti')
 
     workflow.connect([
-        (inputnode, resample_parc, [('bold_mask', 'reference_image')]),
+        (inputnode, resample_parc, [('bold_mask', 'target_ref')]),
         (inputnode, conf_plot, [
             ('bold', 'in_nifti'),
             ('confounds_file', 'confounds_file'),
             ('dummy_scans', 'drop_trs'),
         ]),
-        (resample_parc, parcels, [('output_image', 'segmentation')]),
+        (resample_parc, parcels, [('out_file', 'segmentation')]),
         (parcels, conf_plot, [('out', 'in_segm')]),
         (inputnode, ds_report_bold_conf, [('desc', 'desc')]),
         (conf_plot, ds_report_bold_conf, [('out_file', 'in_file')]),
