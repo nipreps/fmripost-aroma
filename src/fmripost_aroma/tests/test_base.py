@@ -66,16 +66,27 @@ def test_ica_outputs_are_named_by_their_space(tmp_path, bold_file):
     nb.Nifti1Image(np.zeros((2, 2, 2, 2), 'f4'), np.eye(4)).to_filename(components)
 
     names = {}
-    for node_name, in_file in (('ds_mixing', mixing), ('ds_components', components)):
+    for node_name, in_file in (
+        ('ds_mixing', mixing),
+        ('ds_components', components),
+        ('ds_aroma_features', mixing),
+        ('ds_aroma_confounds', mixing),
+    ):
         sink = workflow.get_node(node_name).interface
         sink.inputs.in_file = str(in_file)
         names[node_name] = Path(sink.run().outputs.out_file).name
 
+    # BEP039 names, without the space or desc entities of fMRIPrep's preprocessed series
     assert names == {
-        'ds_mixing': 'sub-01_task-rest_space-MNI152NLin6Asym_res-2_desc-melodic_mixing.tsv',
-        'ds_components': (
-            'sub-01_task-rest_space-MNI152NLin6Asym_res-2_thresh-0p5_desc-melodic_components.nii.gz'
+        'ds_mixing': (
+            'sub-01_task-rest_model-AROMA_space-MNI152NLin6Asym_res-2_param-mixing_timeseries.tsv'
         ),
+        'ds_components': (
+            'sub-01_task-rest_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z'
+            '_boldmap.nii.gz'
+        ),
+        'ds_aroma_features': 'sub-01_task-rest_model-AROMA_metrics.tsv',
+        'ds_aroma_confounds': 'sub-01_task-rest_model-AROMA_desc-confounds_timeseries.tsv',
     }
 
 

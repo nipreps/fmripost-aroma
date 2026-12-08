@@ -9,6 +9,8 @@ Outputs of *fMRIPost-AROMA*
 *fMRIPost-AROMA* outputs conform to the :abbr:`BIDS (brain imaging data structure)`
 Derivatives specification (see `BIDS Derivatives`_, along with the
 upcoming `BEP 011`_ and `BEP 012`_).
+The ICA outputs follow the draft `BEP 039`_ (dimensionality reduction-based
+networks), as the model ``AROMA``.
 *fMRIPost-AROMA* generates three broad classes of outcomes:
 
 1.  **Visual QA (quality assessment) reports**:
@@ -41,6 +43,9 @@ The outputs will be a `BIDS Derivatives`_ dataset of the form::
       sub-<label>/
       sub-<label>.html
       dataset_description.json
+      models.tsv
+      model-AROMA_bold.json
+      model-AROMA_participants.tsv
       .bidsignore
 
 For each participant in the dataset,
@@ -49,6 +54,10 @@ and a visual report (``sub-<label>.html``) are generated.
 The log directory contains `citation boilerplate`_ text.
 ``dataset_description.json`` is a metadata file in which fMRIPost-AROMA
 records metadata recommended by the BIDS standard.
+``models.tsv``, ``model-AROMA_bold.json`` and ``model-AROMA_participants.tsv``
+describe the ICA-AROMA model (see :ref:`ica_outputs`).
+As `BEP 039`_ is not part of BIDS yet, ``.bidsignore`` hides its files from the
+BIDS validator.
 
 
 Visual Reports
@@ -86,8 +95,8 @@ Its JSON sidecar records how the series was made:
     the BOLD reference, and every transform applied to it (head motion,
     coregistration, normalization and, with a fieldmap, the fieldmap transform and
     coefficients).
-    Both also list ICA-AROMA's mixing matrix (``desc-melodic_mixing.tsv``) and
-    component classifications (``desc-aroma_metrics.tsv``).
+    Both also list ICA-AROMA's mixing matrix (``param-mixing_timeseries.tsv``) and
+    component classifications (``model-AROMA_metrics.tsv``).
 ``RepetitionTime`` (or ``VolumeTiming``), ``DelayTime``, ``AcquisitionDuration``
     Timing of the series, as *fMRIPrep* writes it.
 ``SliceTimingCorrected``, ``StartTime``
@@ -123,15 +132,61 @@ and the classifications) and ``NonSteadyStateVolumes`` and
 whose derivatives were used.
 
 
+.. _ica_outputs:
+
 ICA derivatives
 ~~~~~~~~~~~~~~~
 
-ICA outputs are stored in the ``func/`` subfolder::
+The ICA outputs follow the draft `BEP 039`_, as the model ``AROMA``: the spatial ICA
+of each run with FSL MELODIC, whose components ICA-AROMA classifies.
+The model is described at the root of the dataset::
+
+  <output_dir>/
+    models.tsv
+    model-AROMA_bold.json
+    model-AROMA_participants.tsv
+
+``models.tsv`` lists the model (``model_id``, ``datatype`` and ``description``).
+``model-AROMA_bold.json`` describes it: ``ModelType`` (``ICA``), ``Algorithm``
+(``MELODIC``), MELODIC's parameters (``AlgorithmParams``: ``--melodic-dimensionality``,
+the mixture-model threshold and ``--melodic-seed``), ``NDimensions`` when the number
+of components was fixed, the ``Mask``, the ``Software`` (FSL MELODIC and its version),
+and, in ``SoftwareParameters``, the classifier, the space, the SUSAN smoothing and the
+version of fMRIPost-AROMA.
+``model-AROMA_participants.tsv`` lists every participant with ICA-AROMA outputs in the
+dataset.
+
+The outputs of each run are stored in the ``func/`` subfolder::
 
   sub-<label>/
     func/
-      sub-<label>_space-MNI152NLin6Asym_res-2_desc-melodic_mixing.tsv
-      sub-<label>_space-MNI152NLin6Asym_res-2_thresh-0p5_desc-melodic_components.nii.gz
+      sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z_boldmap.nii.gz
+      sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z_boldmap.json
+      sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-mixing_timeseries.tsv
+      sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-mixing_timeseries.json
+      sub-<label>_[specifiers]_model-AROMA_metrics.tsv
+      sub-<label>_[specifiers]_model-AROMA_metrics.json
+
+The components map (``param-components``) has the z-statistic map of each component
+along the fourth dimension.
+The mixing matrix (``param-mixing``) has the time series of each component, in columns
+named ``1`` to ``N``, in the order of the maps.
+MELODIC orders components by the variance they explain.
+The non-steady-state volumes, removed before ICA, are zeros in the mixing matrix.
+
+The sidecars of both hold the `BEP 039`_ metadata:
+``ModelDescriptionPath`` (``bids::model-AROMA_bold.json``), ``ComponentsOrdered``,
+``ComponentsOrderedDescription``, ``ComponentsType`` (``Timepoints``), ``Sources``
+(BIDS URIs of the BOLD series and brain mask ICA was run on, or, if fMRIPost-AROMA
+generated that series, of the files it was generated from),
+``VarianceExplained`` (the percentage of the total variance each component explains)
+and ``Dropped`` (``true`` for the components ICA-AROMA classified as motion-related).
+Both are keyed by component number.
+The sidecar of the mixing matrix also has ``NonSteadyStateVolumes``.
+
+The metrics (``model-AROMA_metrics.tsv``) have one row per component: its number
+(``component``), the features ICA-AROMA classified it with, its classification
+(``accepted`` or ``rejected``), the rationale, and the variance it explains.
 
 
 Functional derivatives
@@ -158,17 +213,13 @@ Confounds_ are saved as a :abbr:`TSV (tab-separated value)` file::
 
   sub-<label>/
     func/
-      sub-<label>_[specifiers]_desc-aroma_metrics.tsv
-      sub-<label>_[specifiers]_desc-aroma_metrics.json
-      sub-<label>_[specifiers]_desc-aroma_timeseries.tsv
-      sub-<label>_[specifiers]_desc-aroma_timeseries.json
+      sub-<label>_[specifiers]_model-AROMA_desc-confounds_timeseries.tsv
 
 Confounds
 ---------
 
 *fMRIPost-AROMA* outputs a set of confounds that can be used to denoise the data.
-These are stored in a TSV file (``desc-aroma_timeseries.tsv``) and a JSON file
-(``desc-aroma_timeseries.json``) that contains metadata about the confounds.
+These are stored in a TSV file (``model-AROMA_desc-confounds_timeseries.tsv``).
 
 The confounds generated by *fMRIPost-AROMA* are ICA component time series
 classified as "rejected" by ICA-AROMA.

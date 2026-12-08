@@ -97,6 +97,16 @@ class AROMAClassifier(SimpleInterface):
             },
         )
 
+        # Number the components as the columns of the mixing matrix are named
+        features_df.insert(0, 'component', np.arange(1, features_df.shape[0] + 1))
+        metric_metadata['component'] = {
+            'LongName': 'Component number',
+            'Description': (
+                'Number of the component: its index (from 1) in the components map, and '
+                'the name of its column in the mixing matrix.'
+            ),
+        }
+
         features_file = os.path.abspath('aroma_features.tsv')
         features_df.to_csv(features_file, sep='\t', index=False)
 

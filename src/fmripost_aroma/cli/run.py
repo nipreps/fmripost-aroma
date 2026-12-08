@@ -38,7 +38,11 @@ def main():
 
     from fmripost_aroma.cli.parser import parse_args
     from fmripost_aroma.cli.workflow import build_workflow
-    from fmripost_aroma.utils.bids import write_bidsignore, write_derivative_description
+    from fmripost_aroma.utils.bids import (
+        write_bidsignore,
+        write_derivative_description,
+        write_model_files,
+    )
 
     parse_args()
 
@@ -212,6 +216,12 @@ def main():
             output_dir=config.execution.output_dir,
             dataset_links=config.execution.dataset_links,
         )
+        write_model_files(
+            config.execution.output_dir,
+            melodic_dim=config.workflow.melodic_dim,
+            melodic_seed=config.seeds.melodic_seed,
+            fsl_version=_fsl_version(),
+        )
         write_bidsignore(config.execution.output_dir)
 
         if sentry_sdk is not None and failed_reports:
@@ -220,6 +230,16 @@ def main():
                 level='error',
             )
         sys.exit(int((errno + len(failed_reports)) > 0))
+
+
+def _fsl_version():
+    """Return the version of FSL, or None if it is not installed."""
+    from nipype.interfaces import fsl
+
+    try:
+        return fsl.Info.version()
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def migas_exit() -> None:

@@ -24,17 +24,23 @@
         {
             "name": "threshold",
             "pattern": "(?:^|_)thresh-([a-zA-Z0-9]+)"
+        },
+        {
+            "name": "model",
+            "pattern": "(?:^|_)model-([a-zA-Z0-9]+)"
+        },
+        {
+            "name": "param",
+            "pattern": "(?:^|_)param-([a-zA-Z0-9]+)"
         }
     ],
     "patterns": [
         "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_space-{space}][_cohort-{cohort}][_res-{res}][_desc-{desc}]_{suffix<bold|boldref|dseg|mask>}.{extension<nii|nii.gz|json>|nii.gz}",
-        "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_space-{space}][_cohort-{cohort}][_res-{res}][_stat-{statistic}][_desc-{desc}]_{suffix<mixing>}.{extension<nii|nii.gz|json>|nii.gz}",
-        "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_space-{space}][_cohort-{cohort}][_res-{res}][_stat-{statistic}][_thresh-{threshold}][_desc-{desc}]_{suffix<components>}.{extension<nii|nii.gz|json>|nii.gz}",
-        "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_space-{space}][_cohort-{cohort}][_res-{res}][_stat-{statistic}][_desc-{desc}]_{suffix<components|mixing>}.{extension<tsv|json>|tsv}",
-        "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_desc-{desc}]_{suffix<metrics>}.{extension<tsv|json>|tsv}",
-        "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_desc-{desc}]_{suffix<timeseries>}.{extension<tsv|json>}",
+        "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_model-{model}][_space-{space}][_cohort-{cohort}][_res-{res}][_param-{param}][_stat-{statistic}][_desc-{desc}]_{suffix<boldmap>}.{extension<nii|nii.gz|json>|nii.gz}",
+        "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_model-{model}][_desc-{desc}]_{suffix<metrics>}.{extension<tsv|json>|tsv}",
+        "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_model-{model}][_space-{space}][_cohort-{cohort}][_res-{res}][_param-{param}][_desc-{desc}]_{suffix<timeseries>}.{extension<tsv|json>}",
         "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_hemi-{hemi}][_space-{space}][_cohort-{cohort}][_res-{res}][_den-{density}][_label-{label}][_desc-{desc}]_{suffix<bold|boldref|dseg|mask>}.{extension<dtseries.nii|dtseries.json>}",
         "sub-{subject}[/ses-{session}]/{datatype<func>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}]_from-{from}_to-{to}_mode-{mode<image|points>|image}_{suffix<xfm>|xfm}.{extension<txt|h5>}",
-        "sub-{subject}[/ses-{session}]/{datatype<func|figures>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_space-{space}][_cohort-{cohort}][_res-{res}][_stat-{statistic}][_desc-{desc}]_{suffix<components|mixing|bold>}.{extension<svg|html>|svg}"
+        "sub-{subject}[/ses-{session}]/{datatype<func|figures>|func}/sub-{subject}[_ses-{session}]_task-{task}[_acq-{acquisition}][_ce-{ceagent}][_rec-{reconstruction}][_dir-{direction}][_run-{run}][_echo-{echo}][_part-{part}][_chunk-{chunk}][_space-{space}][_cohort-{cohort}][_res-{res}][_stat-{statistic}][_desc-{desc}]_{suffix<bold>}.{extension<svg|html>|svg}"
     ]
 }

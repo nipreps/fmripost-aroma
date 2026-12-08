@@ -30,13 +30,44 @@ from fmripost_aroma.interfaces.aroma import AROMAClassifier
 from fmripost_aroma.interfaces.bids import DerivativesDataSink
 from fmripost_aroma.utils.utils import _get_wf_name
 
+#: The BEP039 model of the decomposition and classification
+MODEL_ID = 'AROMA'
+#: BIDS URI of the model description, at the root of the output dataset
+MODEL_DESCRIPTION_URI = f'bids::model-{MODEL_ID}_bold.json'
+#: Metadata shared by the components map and the mixing matrix (BEP039)
+_ICA_METADATA = {
+    'ModelDescriptionPath': MODEL_DESCRIPTION_URI,
+    'ComponentsOrdered': True,
+    'ComponentsOrderedDescription': 'Ordered by variance explained, in descending order.',
+    'ComponentsType': 'Timepoints',
+}
+COMPONENTS_METADATA = {
+    'Description': (
+        'Spatial maps of the components MELODIC estimated, as z-statistics, '
+        'stacked along the fourth dimension.'
+    ),
+    **_ICA_METADATA,
+}
+MIXING_METADATA = {
+    'Description': (
+        'Time series of the components MELODIC estimated (the mixing matrix), '
+        'one column per component.'
+    ),
+    **_ICA_METADATA,
+}
+
+
+#: Kernel width (FWHM in mm) of the SUSAN smoothing before MELODIC
+SUSAN_FWHM = 6.0
+
 
 def init_ica_aroma_wf(
     *,
     bold_file: str,
     metadata: dict,
     mem_gb: dict,
-    susan_fwhm: float = 6.0,
+    susan_fwhm: float = SUSAN_FWHM,
+    sources=None,
 ):
     """Build a workflow that runs `ICA-AROMA`_.
 
@@ -80,6 +111,10 @@ def init_ica_aroma_wf(
     susan_fwhm : :obj:`float`
         Kernel width (FWHM in mm) for the smoothing step with
         FSL ``susan`` (default: 6.0mm)
+    sources
+        Paths of the files the decomposition was computed from (the BOLD series in
+        MNI152NLin6Asym and its brain mask, or the files they were generated from),
+        written to ``Sources`` of the components map and the mixing matrix as BIDS URIs.
 
     Inputs
     ------
@@ -109,13 +144,13 @@ def init_ica_aroma_wf(
         The component classifications, as written to the output directory
     """
 
+    from fmriprep.interfaces.bids import BIDSURI
     from nipype.interfaces import fsl
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
     from fmripost_aroma.interfaces.confounds import ICAConfounds
     from fmripost_aroma.interfaces.nilearn import MeanImage, MedianValue
     from fmripost_aroma.interfaces.reportlets import ICAAROMARPT, ICAAROMAMetricsRPT
-    from fmripost_aroma.utils.utils import _convert_to_tsv
 
     workflow = Workflow(name=_get_wf_name(bold_file, 'aroma'))
     workflow.__postdesc__ = f"""\
@@ -300,47 +335,85 @@ in the corresponding confounds file.
         ]),
     ])  # fmt:skip
 
+    # Sources of the decomposition, as BIDS URIs of the datasets they belong to
+    ica_source_uris = pe.Node(
+        BIDSURI(
+            numinputs=1,
+            dataset_links=getattr(config.execution, 'dataset_links', None) or {},
+            out_dir=str(config.execution.output_dir),
+        ),
+        name='ica_source_uris',
+        run_without_submitting=True,
+    )
+    ica_source_uris.inputs.in1 = [str(path) for path in sources or [] if path]
+
+    # Variance explained and classification of each component (BEP039)
+    ica_metadata = pe.Node(
+        niu.Function(
+            function=_ica_metadata,
+            input_names=['metrics_file', 'skip_vols'],
+            output_names=['components_metadata', 'mixing_metadata'],
+        ),
+        name='ica_metadata',
+        run_without_submitting=True,
+    )
+    workflow.connect([
+        (inputnode, ica_metadata, [('skip_vols', 'skip_vols')]),
+        (ica_aroma, ica_metadata, [('aroma_features', 'metrics_file')]),
+    ])  # fmt:skip
+
     ds_components = pe.Node(
         DerivativesDataSink(
             base_directory=config.execution.output_dir,
             source_file=bold_file,
             compress=True,
             datatype='func',
+            model=MODEL_ID,
             space='MNI152NLin6Asym',
             res='2',
-            threshold='0p5',
-            desc='melodic',
-            suffix='components',
+            param='components',
+            statistic='z',
+            suffix='boldmap',
+            # The source file may be fMRIPrep's preprocessed series
+            dismiss_entities=('echo', 'den', 'desc'),
         ),
         name='ds_components',
         run_without_submitting=True,
         mem_gb=config.DEFAULT_MEMORY_MIN_GB,
     )
-    workflow.connect([(select_melodic_files, ds_components, [('component_maps', 'in_file')])])
+    workflow.connect([
+        (select_melodic_files, ds_components, [('component_maps', 'in_file')]),
+        (ica_metadata, ds_components, [('components_metadata', 'meta_dict')]),
+        (ica_source_uris, ds_components, [('out', 'Sources')]),
+    ])  # fmt:skip
 
-    convert_to_tsv = pe.Node(
-        niu.Function(function=_convert_to_tsv, output_names=['out_file']),
-        name='convert_to_tsv',
+    mixing_to_tsv = pe.Node(
+        niu.Function(function=_mixing_to_tsv, output_names=['out_file']),
+        name='mixing_to_tsv',
     )
-    workflow.connect([(ica_aroma_confound_extraction, convert_to_tsv, [('mixing', 'in_file')])])
+    workflow.connect([(ica_aroma_confound_extraction, mixing_to_tsv, [('mixing', 'in_file')])])
 
     ds_mixing = pe.Node(
         DerivativesDataSink(
             base_directory=config.execution.output_dir,
             source_file=bold_file,
             datatype='func',
+            model=MODEL_ID,
             space='MNI152NLin6Asym',
             res='2',
-            desc='melodic',
-            suffix='mixing',
+            param='mixing',
+            suffix='timeseries',
             extension='tsv',
+            dismiss_entities=('echo', 'den', 'desc'),
         ),
         name='ds_mixing',
         run_without_submitting=True,
         mem_gb=config.DEFAULT_MEMORY_MIN_GB,
     )
     workflow.connect([
-        (convert_to_tsv, ds_mixing, [('out_file', 'in_file')]),
+        (mixing_to_tsv, ds_mixing, [('out_file', 'in_file')]),
+        (ica_metadata, ds_mixing, [('mixing_metadata', 'meta_dict')]),
+        (ica_source_uris, ds_mixing, [('out', 'Sources')]),
         (ds_mixing, outputnode, [('out_file', 'mixing_file')]),
     ])  # fmt:skip
 
@@ -349,10 +422,11 @@ in the corresponding confounds file.
             base_directory=config.execution.output_dir,
             source_file=bold_file,
             datatype='func',
-            desc='aroma',
+            model=MODEL_ID,
             suffix='metrics',
             extension='tsv',
-            dismiss_entities=('echo', 'den', 'res'),
+            # The source file may be fMRIPrep's preprocessed series
+            dismiss_entities=('echo', 'den', 'res', 'desc'),
         ),
         name='ds_aroma_features',
         run_without_submitting=True,
@@ -371,10 +445,11 @@ in the corresponding confounds file.
             base_directory=config.execution.output_dir,
             source_file=bold_file,
             datatype='func',
-            desc='aroma',
+            model=MODEL_ID,
+            desc='confounds',
             suffix='timeseries',
             extension='tsv',
-            dismiss_entities=('echo', 'den', 'res'),
+            dismiss_entities=('echo', 'den', 'space', 'cohort', 'res'),
         ),
         name='ds_aroma_confounds',
         run_without_submitting=True,
@@ -682,3 +757,84 @@ def _select_melodic_files(melodic_dir):
         raise FileNotFoundError(f'Missing MELODIC IC stats: {component_stats}')
 
     return mixing, component_maps, component_stats
+
+
+def _mixing_to_tsv(in_file):
+    """Write the mixing matrix as a TSV, with one column per component, named 1 to N.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> getfixture('monkeypatch').chdir(getfixture('tmp_path'))
+    >>> np.savetxt('mixing', [[0.5, -1.0], [0.25, 2.0]])
+    >>> open(_mixing_to_tsv('mixing')).read().splitlines()
+    ['1\\t2', '0.5\\t-1.0', '0.25\\t2.0']
+
+    """
+    import os
+
+    import numpy as np
+    import pandas as pd
+
+    mixing = np.loadtxt(in_file, ndmin=2)
+    columns = [str(i_comp + 1) for i_comp in range(mixing.shape[1])]
+    out_file = os.path.abspath('mixing.tsv')
+    pd.DataFrame(mixing, columns=columns).to_csv(out_file, sep='\t', index=False)
+    return out_file
+
+
+def _ica_metadata(metrics_file, skip_vols):
+    """Return the BEP039 metadata of the components map and the mixing matrix.
+
+    Components are keyed by their number (1 to N), the column names of the mixing
+    matrix. ``VarianceExplained`` is the percentage of the total variance MELODIC
+    attributes to each component, and ``Dropped`` marks the components ICA-AROMA
+    classified as motion-related (``rejected``).
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> getfixture('monkeypatch').chdir(getfixture('tmp_path'))
+    >>> pd.DataFrame({
+    ...     'classification': ['accepted', 'rejected'],
+    ...     'total_variance_explained': [0.125, 0.0625],
+    ... }).to_csv('metrics.tsv', sep='\\t', index=False)
+    >>> components, mixing = _ica_metadata('metrics.tsv', skip_vols=2)
+    >>> components['VarianceExplained'], components['Dropped']
+    ({'1': 12.5, '2': 6.25}, {'1': False, '2': True})
+    >>> mixing['NonSteadyStateVolumes']
+    2
+
+    """
+    import pandas as pd
+
+    from fmripost_aroma.workflows.aroma import COMPONENTS_METADATA, MIXING_METADATA
+
+    metrics = pd.read_table(metrics_file)
+    labels = [str(i_comp + 1) for i_comp in range(metrics.shape[0])]
+    per_component = {
+        'VarianceExplained': {
+            label: round(float(value) * 100, 6)
+            for label, value in zip(labels, metrics['total_variance_explained'], strict=True)
+        },
+        'Dropped': {
+            label: bool(value == 'rejected')
+            for label, value in zip(labels, metrics['classification'], strict=True)
+        },
+    }
+
+    mixing_description = MIXING_METADATA['Description']
+    if skip_vols:
+        mixing_description += (
+            f' The first {skip_vols} rows are zeros: the non-steady-state volumes were '
+            'removed before ICA and added back as zeros.'
+        )
+
+    components_metadata = {**COMPONENTS_METADATA, **per_component}
+    mixing_metadata = {
+        **MIXING_METADATA,
+        'Description': mixing_description,
+        'NonSteadyStateVolumes': int(skip_vols),
+        **per_component,
+    }
+    return components_metadata, mixing_metadata
