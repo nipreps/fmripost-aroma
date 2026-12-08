@@ -556,7 +556,8 @@ class workflow(_Config):
     """Whether fMRIPrep modulated fieldmap correction by the Jacobian: ``auto`` (read
     fMRIPrep's records), ``on`` or ``off``."""
     cifti_output = None
-    """Generate HCP Grayordinates, accepts either ``'91k'`` (default) or ``'170k'``."""
+    """Denoise fMRIPrep's CIFTI dense time series at ``'91k'`` or ``'170k'``
+    grayordinates."""
     dummy_scans = None
     """Set a number of initial scans to be considered nonsteady states."""
     slice_time_ref = 0.5
@@ -767,15 +768,6 @@ def init_spaces(checkpoint=True):
     # The cached references are the output spaces (see workflows.base.get_output_spaces)
     if checkpoint and not spaces.is_cached():
         spaces.checkpoint()
-
-    # Ensure user-defined spatial references for outputs are correctly parsed.
-    # Certain options require normalization to a space not explicitly defined by users.
-    # These spaces will not be included in the final outputs.
-    cifti_output = workflow.cifti_output
-    if cifti_output:
-        # CIFTI grayordinates to corresponding FSL-MNI resolutions.
-        vol_res = '2' if cifti_output == '91k' else '1'
-        spaces.add(Reference('MNI152NLin6Asym', {'res': vol_res}))
 
     # Make the SpatialReferences object available
     workflow.spaces = spaces

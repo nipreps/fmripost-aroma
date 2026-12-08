@@ -27,6 +27,14 @@ sections:
     title: Aggressively Denoised BOLD
   - bids: {datatype: figures, desc: orthaggrCarpetplot, suffix: bold}
     title: Othogonalized Aggressively Denoised BOLD
+  - bids: {datatype: figures, desc: preprocCiftiCarpetplot, suffix: bold}
+    title: Preprocessed BOLD (CIFTI)
+  - bids: {datatype: figures, desc: nonaggrCiftiCarpetplot, suffix: bold}
+    title: Non-Aggressively Denoised BOLD (CIFTI)
+  - bids: {datatype: figures, desc: aggrCiftiCarpetplot, suffix: bold}
+    title: Aggressively Denoised BOLD (CIFTI)
+  - bids: {datatype: figures, desc: orthaggrCiftiCarpetplot, suffix: bold}
+    title: Orthogonalized Aggressively Denoised BOLD (CIFTI)
 - name: About
   nested: true
   reportlets:

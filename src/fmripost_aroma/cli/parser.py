@@ -411,6 +411,19 @@ def _build_parser(**kwargs):
         ),
     )
     g_conf.add_argument(
+        '--cifti-output',
+        nargs='?',
+        const='91k',
+        default=False,
+        choices=('91k', '170k'),
+        type=str,
+        help=(
+            "Also denoise fMRIPrep's CIFTI dense time series (``space-fsLR``) at this "
+            'number of grayordinates (default: 91k). fMRIPost-AROMA cannot generate them: '
+            'fMRIPrep must have been run with the same ``--cifti-output``.'
+        ),
+    )
+    g_conf.add_argument(
         '--dummy-scans',
         required=False,
         action='store',

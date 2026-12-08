@@ -350,3 +350,39 @@ def test_collect_run_two_fieldmaps(tmp_path):
 
     with pytest.raises(ValueError, match='More than one fieldmap'):
         collect_run(_raw(), fmriprep_dirs=[root])
+
+
+def test_collect_run_cifti(tmp_path):
+    """fMRIPrep's dense time series is collected at the requested density only."""
+    func = [
+        {
+            **RUN,
+            'space': 'fsLR',
+            'den': density,
+            'suffix': 'bold',
+            'extension': '.dtseries.nii',
+            'metadata': {'RepetitionTime': 2.0},
+        }
+        for density in ('91k', '170k')
+    ]
+    # A postprocessed dense time series another tool wrote alongside fMRIPrep's
+    decoy = {**func[0], 'desc': 'smoothed'}
+    root = _make(
+        tmp_path,
+        'cifti',
+        {'01': {'anat': ANAT, 'func': [*FUNC_MINIMAL, *func, decoy]}},
+    )
+
+    assert collect_run(_raw(), fmriprep_dirs=[root]).cifti is None
+    for density in ('91k', '170k'):
+        inputs = collect_run(_raw(), fmriprep_dirs=[root], cifti_density=density)
+        assert _names(inputs.cifti) == (
+            f'sub-01_task-rest_run-1_space-fsLR_den-{density}_bold.dtseries.nii'
+        )
+
+    minimal = _make(tmp_path, 'minimal', {'01': {'anat': ANAT, 'func': FUNC_MINIMAL}})
+    assert collect_run(_raw(), fmriprep_dirs=[minimal], cifti_density='91k').cifti is None
+
+    # A described dense time series alone is not fMRIPrep's
+    only_decoy = _make(tmp_path, 'decoy', {'01': {'anat': ANAT, 'func': [*FUNC_MINIMAL, decoy]}})
+    assert collect_run(_raw(), fmriprep_dirs=[only_decoy], cifti_density='91k').cifti is None

@@ -83,6 +83,8 @@ class RunInputs:
     anat2std: dict = dataclasses.field(default_factory=dict)
     #: Anatomical images from nipost's ``anat`` spec (``dseg``, ``t1w_preproc``, ...)
     anat: dict = dataclasses.field(default_factory=dict)
+    #: fMRIPrep's CIFTI dense time series, at the requested grayordinate density
+    cifti: str | None = None
 
     def as_dict(self) -> dict:
         """Return a JSON-compatible dictionary (tuples become lists), for logging."""
@@ -188,6 +190,7 @@ def collect_run(
     *,
     fmriprep_dirs: Sequence[Path],
     references: Iterable[tuple[str, dict]] = (),
+    cifti_density: str | None = None,
     filters: dict | None = None,
 ) -> RunInputs:
     """Collect the fMRIPrep derivatives of one BOLD run.
@@ -204,6 +207,9 @@ def collect_run(
         Output references as ``(space, spec)`` pairs, e.g.,
         ``('MNI152NLin6Asym', {'res': '2'})``. The processing space
         (:data:`PROCESSING_SPACE`) is always collected.
+    cifti_density
+        Grayordinate density (``91k`` or ``170k``) of the CIFTI dense time series to
+        collect; ``None`` collects none.
     filters
         BIDS filters; only run-identifying entities are applied.
 
@@ -219,7 +225,7 @@ def collect_run(
 
     merged: dict = {}
     for fmriprep_dir in fmriprep_dirs:
-        found = _collect_one(Path(fmriprep_dir), entities, references)
+        found = _collect_one(Path(fmriprep_dir), entities, references, cifti_density)
         merged = _merge(merged, found, fmriprep_dir)
 
     return RunInputs(bold_file=str(bold_file), entities=entities, **merged)
@@ -232,7 +238,12 @@ def _unique_references(references: Iterable[tuple[str, dict]]) -> list[tuple[str
     return list(out.values())
 
 
-def _collect_one(fmriprep_dir: Path, entities: dict, references: list) -> dict:
+def _collect_one(
+    fmriprep_dir: Path,
+    entities: dict,
+    references: list,
+    cifti_density: str | None = None,
+) -> dict:
     """Collect every item of :class:`RunInputs` from one dataset, omitting missing ones."""
     out: dict = {}
     subject = entities['subject']
@@ -311,12 +322,46 @@ def _collect_one(fmriprep_dir: Path, entities: dict, references: list) -> dict:
     if preproc:
         out['preproc'] = preproc
 
+    if cifti_density:
+        found = collect_derivatives(
+            fmriprep_dir,
+            spec={'cifti': aroma['cifti']},
+            entities=entities,
+        )['cifti']
+        cifti = _select_density(found.get('bold', []), cifti_density)
+        if cifti:
+            out['cifti'] = cifti
+
     # Anatomical derivatives
     templates = sorted(
         {template_key(space, spec) for space, spec in references if _is_template(space, spec)}
     )
     out.update(_collect_anat(fmriprep_dir, subject, session, templates))
     return out
+
+
+def _select_density(files: Iterable[str], density: str) -> str | None:
+    """Select the CIFTI file of one grayordinate density by its ``den`` entity.
+
+    Examples
+    --------
+    >>> files = [
+    ...     '/d/sub-01_task-rest_space-fsLR_den-91k_bold.dtseries.nii',
+    ...     '/d/sub-01_task-rest_space-fsLR_den-170k_bold.dtseries.nii',
+    ... ]
+    >>> _select_density(files, '170k')
+    '/d/sub-01_task-rest_space-fsLR_den-170k_bold.dtseries.nii'
+    >>> _select_density(files[:1], '170k') is None
+    True
+
+    """
+    matches = [
+        path for path in files if f'_den-{density}_' in f'_{Path(path).name.split(".")[0]}_'
+    ]
+    if len(matches) > 1:
+        raise ValueError(f'More than one CIFTI file with density {density}: {matches}')
+
+    return matches[0] if matches else None
 
 
 def _space_params(space: str, spec: dict) -> dict:

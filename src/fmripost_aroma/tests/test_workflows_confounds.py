@@ -301,8 +301,11 @@ def test_standin_without_raw_bold(tmp_path, user_dummy_scans):
     assert (dummy_scans.count, dummy_scans.source) == (4, 'fmriprep.toml')
 
 
-def test_single_run_wf_uses_standin(tmp_path, monkeypatch):
-    """The stand-in reaches ICA-AROMA and every denoising workflow, and is written out."""
+def build_single_run_wf(tmp_path, monkeypatch, *, cifti_output=None, **run_inputs):
+    """Build a single-run workflow from mock inputs, with a stand-in for the confounds.
+
+    Returns the workflow, the collected series (``mni6`` and ``t1w``) and the raw BOLD.
+    """
     from types import SimpleNamespace
 
     from fmriprep.workflows.tests import mock_config
@@ -323,15 +326,17 @@ def test_single_run_wf_uses_standin(tmp_path, monkeypatch):
 
     raw_bold = tmp_path / 'sub-01_task-rest_bold.nii.gz'
     nb.Nifti1Image(np.zeros((4, 4, 4, 6), 'f4'), np.eye(4)).to_filename(raw_bold)
-    run_inputs = RunInputs(
+    inputs = RunInputs(
         bold_file=str(raw_bold),
         entities={'subject': '01', 'task': 'rest'},
         hmc=xfm,
         boldrefs={'hmc': boldref},
         preproc={'MNI152NLin6Asym:res-2': series['mni6'], 'T1w': series['t1w']},
+        **run_inputs,
     )
-    monkeypatch.setattr(collect, 'collect_run', lambda *args, **kwargs: run_inputs)
+    monkeypatch.setattr(collect, 'collect_run', lambda *args, **kwargs: inputs)
     monkeypatch.setattr(records, 'detect_dummy_scans', lambda bold_file: 2)
+    monkeypatch.setattr(config.workflow, 'cifti_output', cifti_output)
 
     with mock_config():
         config.execution.output_dir = tmp_path / 'out'
@@ -355,6 +360,13 @@ def test_single_run_wf_uses_standin(tmp_path, monkeypatch):
         )
 
         workflow = init_single_run_wf(str(raw_bold))
+
+    return workflow, series, raw_bold
+
+
+def test_single_run_wf_uses_standin(tmp_path, monkeypatch):
+    """The stand-in reaches ICA-AROMA and every denoising workflow, and is written out."""
+    workflow, series, raw_bold = build_single_run_wf(tmp_path, monkeypatch)
 
     motion_wf = workflow.get_node('motion_confounds_wf')
     consumers = {
