@@ -131,9 +131,7 @@ ICA outputs are stored in the ``func/`` subfolder::
   sub-<label>/
     func/
       sub-<label>_space-MNI152NLin6Asym_res-2_desc-melodic_mixing.tsv
-      sub-<label>_space-MNI152NLin6Asym_res-2_desc-melodic_mixing.json
-      sub-<label>_space-MNI152NLin6Asym_res-2_desc-melodic_components.nii.gz
-      sub-<label>_space-MNI152NLin6Asym_res-2_desc-melodic_components.json
+      sub-<label>_space-MNI152NLin6Asym_res-2_thresh-0p5_desc-melodic_components.nii.gz
 
 
 Functional derivatives

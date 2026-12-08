@@ -35,6 +35,50 @@ def test_init_ica_aroma_wf(tmp_path_factory):
         assert seed_value.isdigit(), f'Expected integer seed, got: {seed_value}'
 
 
+@pytest.mark.parametrize(
+    'bold_file',
+    [
+        # Raw BIDS plus derivatives
+        'sub-01/func/sub-01_task-rest_bold.nii.gz',
+        # Derivatives only: the MNI152NLin6Asym series is the run's file
+        'sub-01/func/sub-01_task-rest_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz',
+    ],
+)
+def test_ica_outputs_are_named_by_their_space(tmp_path, bold_file):
+    """The ICA outputs are in MNI152NLin6Asym res-2, whichever file the run comes from."""
+    from fmripost_aroma.workflows.aroma import init_ica_aroma_wf
+
+    with mock_config():
+        config.execution.output_dir = tmp_path / 'out'
+        config.workflow.denoise_method = ['nonaggr']
+        config.workflow.melodic_dim = -200
+        config.workflow.err_on_warn = False
+        config.seeds.init()
+        workflow = init_ica_aroma_wf(
+            bold_file=str(tmp_path / 'in' / bold_file),
+            metadata={'RepetitionTime': 2.0},
+            mem_gb={'resampled': 1},
+        )
+
+    mixing = tmp_path / 'mixing.tsv'
+    mixing.write_text('0.1\t0.2\n0.3\t0.4\n')
+    components = tmp_path / 'components.nii.gz'
+    nb.Nifti1Image(np.zeros((2, 2, 2, 2), 'f4'), np.eye(4)).to_filename(components)
+
+    names = {}
+    for node_name, in_file in (('ds_mixing', mixing), ('ds_components', components)):
+        sink = workflow.get_node(node_name).interface
+        sink.inputs.in_file = str(in_file)
+        names[node_name] = Path(sink.run().outputs.out_file).name
+
+    assert names == {
+        'ds_mixing': 'sub-01_task-rest_space-MNI152NLin6Asym_res-2_desc-melodic_mixing.tsv',
+        'ds_components': (
+            'sub-01_task-rest_space-MNI152NLin6Asym_res-2_thresh-0p5_desc-melodic_components.nii.gz'
+        ),
+    }
+
+
 def test_init_denoise_wf(tmp_path_factory):
     from fmripost_aroma.workflows.aroma import init_denoise_wf
 
