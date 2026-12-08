@@ -28,6 +28,9 @@ from fmripost_aroma.utils.bids import write_derivative_description
 
 RUN = 'sub-01_task-mixedgamblestask_run-01'
 DENOISING = ['--denoising-method', 'aggr', 'nonaggr', 'orthaggr', '--melodic-seed', '42']
+# A fixed, small decomposition cuts MELODIC from about 6.5 to 1.5 minutes. The scenario
+# without raw data keeps MELODIC's own dimensionality estimate.
+FAST_MELODIC = ['--melodic-dimensionality', '10']
 
 
 @pytest.mark.integration
@@ -60,6 +63,7 @@ def test_ds000005_deriv_and_raw(ds000005, output_dir, working_dir):
         '--work-dir',
         str(working_dir),
         *DENOISING,
+        *FAST_MELODIC,
     ]
     _run_and_generate(test_name=test_name, parameters=parameters)
 
@@ -82,6 +86,7 @@ def test_ds000005_minimal_and_raw(ds000005, output_dir, working_dir, tmp_path):
         '--fmriprep-stc',
         'off',
         *DENOISING,
+        *FAST_MELODIC,
     ]
     _run_and_generate(test_name=test_name, parameters=parameters)
 
