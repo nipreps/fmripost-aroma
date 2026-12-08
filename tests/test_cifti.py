@@ -314,7 +314,7 @@ def test_cifti_provenance(tmp_path):
 
 
 def test_single_run_wf_denoises_cifti(tmp_path, monkeypatch):
-    from fmripost_aroma.tests.test_workflows_confounds import build_single_run_wf
+    from tests.test_workflows_confounds import build_single_run_wf
 
     cifti = _write_cifti(tmp_path / 'bold.dtseries.nii', np.zeros((6, 38), 'f4'))
     workflow, _, _ = build_single_run_wf(tmp_path, monkeypatch, cifti_output='91k', cifti=cifti)
@@ -336,7 +336,7 @@ def test_single_run_wf_denoises_cifti(tmp_path, monkeypatch):
 
 
 def test_single_run_wf_requires_cifti(tmp_path, monkeypatch):
-    from fmripost_aroma.tests.test_workflows_confounds import build_single_run_wf
+    from tests.test_workflows_confounds import build_single_run_wf
 
     with pytest.raises(ValueError, match='cannot generate CIFTI outputs'):
         build_single_run_wf(tmp_path, monkeypatch, cifti_output='170k')

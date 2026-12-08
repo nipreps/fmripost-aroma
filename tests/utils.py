@@ -23,7 +23,7 @@ def get_nodes(wf_results):
 def fetch_test_data(data_dir, manifest='ds000005_files.json'):
     """Download the integration-test inputs listed in a manifest, verifying each file.
 
-    The manifest (in ``fmripost_aroma/tests/data``) maps each file's path below
+    The manifest (in ``tests/data``) maps each file's path below
     ``data_dir`` to its URL, size and SHA-256 checksum. Files already present with the
     right checksum are not downloaded again, so ``data_dir`` can be cached between runs.
 
@@ -223,5 +223,5 @@ def modified_environ(*remove, **update):
 
 
 def get_test_data_path():
-    """Return the directory of the test data bundled with the package."""
+    """Return the directory of the bundled test data."""
     return Path(__file__).resolve().parent / 'data'
