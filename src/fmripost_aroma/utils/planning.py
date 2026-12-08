@@ -9,6 +9,8 @@ metadata, and does no I/O. Finding and loading the inputs is the caller's job.
 .. autofunction:: resolve_dummy_scans
 .. autofunction:: resolve_jacobian
 .. autofunction:: agreed_setting
+.. autofunction:: is_native_resolution
+.. autofunction:: output_entities
 .. autoclass:: RunPlan
 .. autoclass:: SpacePlan
 
@@ -67,6 +69,46 @@ class SpacePlan:
     def key(self) -> str:
         """The reference key of the space (see :func:`~.collect.reference_key`)."""
         return reference_key(self.space, self.spec)
+
+    @property
+    def entities(self) -> dict:
+        """BIDS entities of the space's outputs (see :func:`output_entities`)."""
+        return output_entities(self.space, self.spec)
+
+
+def output_entities(space: str, spec: Mapping | None = None) -> dict:
+    """Return the BIDS entities of an output space's files, named as fMRIPrep names them.
+
+    Examples
+    --------
+    >>> output_entities('MNI152NLin6Asym', {'res': '2'})
+    {'space': 'MNI152NLin6Asym', 'res': '2'}
+    >>> output_entities('MNI152NLin2009cAsym', {'res': 'native'})
+    {'space': 'MNI152NLin2009cAsym'}
+    >>> output_entities('MNIPediatricAsym', {'cohort': '1'})
+    {'space': 'MNIPediatricAsym', 'cohort': '1'}
+    >>> output_entities('anat')
+    {'space': 'T1w'}
+    >>> output_entities('run')
+    {}
+
+    """
+    spec = dict(spec or {})
+    kind = space_kind(space, spec)
+    if kind == 'func':
+        return {}
+
+    if kind == 'anat':
+        return {'space': 'T1w'}
+
+    entities = {'space': space}
+    if 'cohort' in spec:
+        entities['cohort'] = str(spec['cohort'])
+
+    if not is_native_resolution(spec):
+        entities['res'] = str(spec['res'])
+
+    return entities
 
 
 @dataclasses.dataclass(frozen=True)
@@ -146,8 +188,10 @@ def plan_run(
     boldref-space brain mask, the fieldmap coefficients when a fieldmap applies to the
     run (with its boldref-to-fieldmap transform), and depending on the kind of space:
 
-    - template: the coregistration chain and the anatomical-to-template transform;
-    - ``T1w``/``anat``: the coregistration chain and the anatomical reference image;
+    - template: the coregistration chain and the anatomical-to-template transform, and
+      the run's coregistration BOLD reference without a resolution;
+    - ``T1w``/``anat``: the coregistration chain, the anatomical reference image and
+      its brain mask, and the run's coregistration BOLD reference;
     - ``func``/``boldref``: the run's coregistration BOLD reference.
 
     The processing space (MNI152NLin6Asym, 2 mm) is always planned, and marked internal
@@ -270,11 +314,31 @@ def _missing_for_generation(
         required += [
             ('coregistration transforms', run_inputs.coreg_chain),
             ('preprocessed anatomical reference', reference),
+            ('anatomical brain mask', run_inputs.anat.get('mask')),
         ]
-    else:
+
+    # The run's BOLD reference is the target grid of func spaces, and gives the
+    # resolution of native-resolution spaces
+    if kind != 'template' or is_native_resolution(spec):
         required.append(('coregistration BOLD reference', run_inputs.boldrefs.get('run')))
 
     return [name for name, value in required if not value]
+
+
+def is_native_resolution(spec: Mapping) -> bool:
+    """Whether a template space is sampled at the resolution of the BOLD series.
+
+    Examples
+    --------
+    >>> is_native_resolution({})
+    True
+    >>> is_native_resolution({'res': 'native'})
+    True
+    >>> is_native_resolution({'res': '2'})
+    False
+
+    """
+    return str(spec.get('res', 'native')) == 'native'
 
 
 def select_fmriprep_configs(

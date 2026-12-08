@@ -394,18 +394,34 @@ in the corresponding confounds file.
     return workflow
 
 
-def init_denoise_wf(bold_file, metadata):
+def init_denoise_wf(bold_file, metadata, *, entities=None, carpetplots=True, name=None):
     """Build a workflow that denoises a BOLD series using AROMA confounds.
 
-    This workflow performs the denoising in the requested output space(s).
-    It doesn't currently work on CIFTIs.
+    It denoises the series of one output space, with the mixing matrix and
+    classifications ICA-AROMA estimated in MNI152NLin6Asym. It doesn't work on CIFTIs.
+
+    Parameters
+    ----------
+    bold_file
+        The run's BOLD series, the source file of the outputs.
+    metadata
+        Metadata of the BOLD series.
+    entities
+        BIDS entities of the space (``space``, ``cohort``, ``res``) for the outputs.
+    carpetplots
+        Whether to plot carpet plots. The carpet-plot parcellation is warped into
+        MNI152NLin6Asym, so this is only valid for series in that space.
+    name
+        Workflow name; by default, derived from ``bold_file``.
+
     """
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
     from fmripost_aroma.interfaces.confounds import ICADenoise
     from fmripost_aroma.workflows.confounds import init_carpetplot_wf
 
-    workflow = Workflow(name=_get_wf_name(bold_file, 'denoise'))
+    entities = dict(entities or {})
+    workflow = Workflow(name=name or _get_wf_name(bold_file, 'denoise'))
 
     inputnode = pe.Node(
         niu.IdentityInterface(
@@ -416,9 +432,6 @@ def init_denoise_wf(bold_file, metadata):
                 'mixing',
                 'classifications',
                 'skip_vols',
-                'space',
-                'cohort',
-                'res',
             ],
         ),
         name='inputnode',
@@ -435,21 +448,22 @@ def init_denoise_wf(bold_file, metadata):
         ]),
     ])  # fmt:skip
 
-    preproc_carpetplot_wf = init_carpetplot_wf(
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
-        metadata=metadata,
-        cifti_output=False,
-        name='preproc_carpet_wf',
-    )
-    preproc_carpetplot_wf.inputs.inputnode.desc = 'preprocCarpetplot'
-    workflow.connect([
-        (inputnode, preproc_carpetplot_wf, [
-            ('bold_mask', 'inputnode.bold_mask'),
-            ('confounds_file', 'inputnode.confounds_file'),
-            ('skip_vols', 'inputnode.dummy_scans'),
-        ]),
-        (inputnode, preproc_carpetplot_wf, [('bold_file', 'inputnode.bold')]),
-    ])  # fmt:skip
+    if carpetplots:
+        preproc_carpetplot_wf = init_carpetplot_wf(
+            mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+            metadata=metadata,
+            cifti_output=False,
+            name='preproc_carpet_wf',
+        )
+        preproc_carpetplot_wf.inputs.inputnode.desc = 'preprocCarpetplot'
+        workflow.connect([
+            (inputnode, preproc_carpetplot_wf, [
+                ('bold_mask', 'inputnode.bold_mask'),
+                ('confounds_file', 'inputnode.confounds_file'),
+                ('skip_vols', 'inputnode.dummy_scans'),
+            ]),
+            (inputnode, preproc_carpetplot_wf, [('bold_file', 'inputnode.bold')]),
+        ])  # fmt:skip
 
     for denoise_method in config.workflow.denoise_method:
         denoise = pe.Node(
@@ -486,19 +500,18 @@ def init_denoise_wf(bold_file, metadata):
                 datatype='func',
                 desc=f'{denoise_method}Denoised',
                 suffix='bold',
+                # The source file may be a preprocessed series in another space
+                dismiss_entities=['space', 'res', 'cohort'],
+                **entities,
             ),
             name=f'ds_denoised_{denoise_method}',
             run_without_submitting=True,
             mem_gb=config.DEFAULT_MEMORY_MIN_GB,
         )
-        workflow.connect([
-            (inputnode, ds_denoised, [
-                ('space', 'space'),
-                ('cohort', 'cohort'),
-                ('res', 'res'),
-            ]),
-            (add_non_steady_state, ds_denoised, [('bold_add', 'in_file')]),
-        ])  # fmt:skip
+        workflow.connect([(add_non_steady_state, ds_denoised, [('bold_add', 'in_file')])])
+
+        if not carpetplots:
+            continue
 
         carpetplot_wf = init_carpetplot_wf(
             mem_gb=config.DEFAULT_MEMORY_MIN_GB,
