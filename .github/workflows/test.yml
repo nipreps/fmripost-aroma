@@ -36,8 +36,6 @@ jobs:
         environment: ['dev', 'min', 'py314']
 
     steps:
-      # No submodules: the integration jobs below download the ds000005 data they need
-      # (with checksums), and these tests deselect them
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

@@ -35,9 +35,13 @@ extensions = [
     'sphinx.ext.mathjax',
     'sphinx.ext.linkcode',
     'sphinx.ext.napoleon',
+    'myst_parser',  # README.md on the front page
     'sphinxarg.ext',  # argparse extension
     'nipype.sphinxext.plot_workflow',
 ]
+
+# Anchors for README.md's links to its own sections
+myst_heading_anchors = 2
 
 # Mock modules in autodoc:
 autodoc_mock_imports = [
