@@ -85,6 +85,15 @@ RUN mkdir -p /opt/afni-latest \
     && find /opt/afni-latest -type f -not -name "3dTshift" -delete
 
 #
+# Pre-fetch templates
+#
+FROM ghcr.io/astral-sh/uv:python3.14-alpine AS templates
+ENV TEMPLATEFLOW_HOME="/templateflow"
+RUN uv pip install --system templateflow
+COPY scripts/fetch_templates.py fetch_templates.py
+RUN python fetch_templates.py
+
+#
 # Main stage
 #
 FROM ${BASE_IMAGE} AS fmripost_aroma
@@ -165,12 +174,9 @@ ENV PATH="/app/.pixi/envs/default/bin:$PATH" \
     CPATH="/app/.pixi/envs/default/include:$CPATH" \
     LD_LIBRARY_PATH="/app/.pixi/envs/default/lib:$LD_LIBRARY_PATH"
 
-# Precaching atlases
-COPY scripts/fetch_templates.py fetch_templates.py
-RUN python fetch_templates.py && \
-    rm fetch_templates.py && \
-    find $HOME/.cache/templateflow -type d -exec chmod go=u {} + && \
-    find $HOME/.cache/templateflow -type f -exec chmod go=u {} +
+# Templates that (nearly) every run uses; see scripts/fetch_templates.py
+COPY --link --from=templates /templateflow /home/fmripost_aroma/.cache/templateflow
+RUN chmod -R go=u $HOME/.cache/templateflow
 
 # FSL environment
 ENV LANG="C.UTF-8" \
