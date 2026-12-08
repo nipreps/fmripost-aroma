@@ -127,10 +127,6 @@ that do not generate *standardized* coordinate spaces:
 * ``T1w`` or ``anat``: data are resampled into the individual's anatomical
   reference generated with the T1w and T2w images available within the
   BIDS structure.
-* ``fsnative``: similarly to the ``anat`` space for volumetric references,
-  including the ``fsnative`` space will instruct *fMRIPost-AROMA* to sample the
-  original BOLD data onto FreeSurfer's reconstructed surfaces for this
-  individual.
 * ``func``, ``bold``, ``run``, ``boldref`` or ``sbref`` can be used to
   generate BOLD data in their original grid, after slice-timing,
   head-motion, and susceptibility-distortion corrections.
@@ -140,17 +136,19 @@ that do not generate *standardized* coordinate spaces:
 
 Modifiers are not allowed when providing nonstandard spaces.
 
-Preprocessing blocks depending on standard templates
-""""""""""""""""""""""""""""""""""""""""""""""""""""
-Some modules of the pipeline (e.g., the generation of HCP compatible
-*grayordinates* files, or the *fieldmap-less* distortion correction)
-operate in specific template spaces.
-When selecting those modules to be included (using any of the following flags:
-``--cifti-outputs``, ``--use-syn-sdc``) will modify the list of
-*internal* spaces to include the space identifiers they require, should the
-identifier not be found within the ``--output-spaces`` list already.
-In other words, running *fMRIPost-AROMA* with ``--output-spaces MNI152NLin6Asym:res-2
---use-syn-sdc`` will expand the list of resampling spaces to be
-``MNI152NLin6Asym:res-2 MNI152NLin2009cAsym``.
-However, these spaces that are added implicitly will not be saved to
-the derivatives directory.
+Surface spaces (e.g., ``fsnative`` or ``fsaverage``) are not supported:
+*fMRIPost-AROMA* does not sample BOLD data onto surfaces.
+See :ref:`cifti_outputs` for grayordinates.
+
+.. _cifti_outputs:
+
+CIFTI outputs
+"""""""""""""
+With ``--cifti-output`` (``91k``, the default, or ``170k``), *fMRIPost-AROMA* also
+denoises *fMRIPrep*'s CIFTI dense time series of each run
+(``space-fsLR_den-<density>_bold.dtseries.nii``), with the same mixing matrix and
+classifications as every volumetric output space, at every grayordinate.
+Generating grayordinates requires surfaces, so *fMRIPost-AROMA* cannot do it:
+*fMRIPrep* must have been run with the same ``--cifti-output``, and a run without
+the dense time series is an error.
+The CIFTI option does not add any volumetric space.

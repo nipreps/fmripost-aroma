@@ -4,6 +4,7 @@ import os
 
 import numpy as np
 import pandas as pd
+from fmriprep.interfaces.confounds import _FMRISummaryInputSpec
 from nipype.interfaces.base import (
     BaseInterfaceInputSpec,
     File,
@@ -189,8 +190,12 @@ def _get_ica_confounds(mixing, aroma_features, skip_vols, newpath=None):
 
 class _ICADenoiseInputSpec(BaseInterfaceInputSpec):
     method = traits.Enum('aggr', 'nonaggr', 'orthaggr', mandatory=True, desc='denoising method')
-    bold_file = File(exists=True, mandatory=True, desc='input file to denoise')
-    mask_file = File(exists=True, mandatory=True, desc='mask file')
+    bold_file = File(
+        exists=True,
+        mandatory=True,
+        desc='BOLD series to denoise: a NIfTI series, or a CIFTI dense time series',
+    )
+    mask_file = File(exists=True, desc='brain mask of a NIfTI series; unused for CIFTI')
     mixing = File(exists=True, mandatory=True, desc='mixing matrix file')
     metrics = File(exists=True, mandatory=True, desc='metrics file')
     skip_vols = traits.Int(
@@ -206,112 +211,192 @@ class _ICADenoiseOutputSpec(TraitedSpec):
 
 
 class ICADenoise(SimpleInterface):
-    """Denoise data using ICA components."""
+    """Denoise data using ICA components.
+
+    A NIfTI series is denoised within its brain mask; a CIFTI dense time series at every
+    grayordinate. Either way, each voxel or grayordinate is regressed on the same
+    component time series.
+    """
 
     input_spec = _ICADenoiseInputSpec
     output_spec = _ICADenoiseOutputSpec
 
     def _run_interface(self, runtime):
         import nibabel as nb
-        import numpy as np
-        import pandas as pd
-        from nilearn.maskers import NiftiMasker
         from nilearn.masking import apply_mask, unmask
+        from nipype.interfaces.base import isdefined
+
+        from fmripost_aroma.utils.cifti import is_cifti, series_image
 
         method = self.inputs.method
         bold_file = self.inputs.bold_file
-        mixing_file = self.inputs.mixing
-        metrics_file = self.inputs.metrics
+        skip_vols = self.inputs.skip_vols if isdefined(self.inputs.skip_vols) else 0
 
         # Load the mixing matrix. It doesn't have a header row
-        mixing = np.loadtxt(mixing_file)
-        mixing = mixing[self.inputs.skip_vols :, :]
+        mixing = np.loadtxt(self.inputs.mixing, ndmin=2)
+        mixing = mixing[skip_vols:, :]
 
         # Split up component time series into accepted and rejected components
-        metrics_df = pd.read_table(metrics_file)
+        metrics_df = pd.read_table(self.inputs.metrics)
         rejected_idx = metrics_df.loc[metrics_df['classification'] == 'rejected'].index.values
         accepted_idx = metrics_df.loc[metrics_df['classification'] == 'accepted'].index.values
-        rejected_components = mixing[:, rejected_idx]
-        accepted_components = mixing[:, accepted_idx]
         if rejected_idx.size == 0:
             print('No rejected components detected. Returning input data as "denoised".')
             self._results['denoised_file'] = bold_file
             return runtime
 
-        # Z-score all of the components
-        rejected_components = stats.zscore(rejected_components, axis=0)
-        accepted_components = stats.zscore(accepted_components, axis=0)
-
-        if method == 'aggr':
-            # Denoise the data with the motion components
-            masker = NiftiMasker(
-                mask_img=self.inputs.mask_file,
-                standardize_confounds=True,
-                standardize=False,
-                smoothing_fwhm=None,
-                detrend=False,
-                low_pass=None,
-                high_pass=None,
-                t_r=None,  # This shouldn't be necessary since we aren't bandpass filtering
-                reports=False,
-            )
-
-            # Denoise the data by fitting and transforming the data file using the masker
-            denoised_img_2d = masker.fit_transform(bold_file, confounds=rejected_components)
-
-            # Transform denoised data back into 4D space
-            denoised_img = masker.inverse_transform(denoised_img_2d)
-        elif method == 'orthaggr':
-            # Regress the good components out of the bad time series to get "pure evil" regressors
-            betas = np.linalg.lstsq(accepted_components, rejected_components, rcond=None)[0]
-            pred_bad_timeseries = np.dot(accepted_components, betas)
-            orth_bad_timeseries = rejected_components - pred_bad_timeseries
-
-            # Once you have these "pure evil" components, you can denoise the data
-            masker = NiftiMasker(
-                mask_img=self.inputs.mask_file,
-                standardize_confounds=True,
-                standardize=False,
-                smoothing_fwhm=None,
-                detrend=False,
-                low_pass=None,
-                high_pass=None,
-                t_r=None,  # This shouldn't be necessary since we aren't bandpass filtering
-                reports=False,
-            )
-
-            # Denoise the data by fitting and transforming the data file using the masker
-            denoised_img_2d = masker.fit_transform(bold_file, confounds=orth_bad_timeseries)
-
-            # Transform denoised data back into 4D space
-            denoised_img = masker.inverse_transform(denoised_img_2d)
+        # Time series (time x voxels or grayordinates)
+        bold_img = nb.load(bold_file)
+        cifti = is_cifti(bold_img)
+        if cifti:
+            data = bold_img.get_fdata(dtype=np.float32)
         else:
-            # Non-aggressive denoising
-            # Apply the mask to the data image to get a 2d array
-            bold_img = nb.load(bold_file)
+            if not isdefined(self.inputs.mask_file):
+                raise ValueError('A NIfTI series needs a brain mask to be denoised.')
+
             data = apply_mask(bold_img, self.inputs.mask_file)
 
-            # Fit GLM to accepted components and rejected components (after adding a constant term)
-            regressors = np.hstack(
-                (
-                    rejected_components,
-                    accepted_components,
-                    np.ones((mixing.shape[0], 1)),
-                ),
+        if data.shape[0] != mixing.shape[0]:
+            raise ValueError(
+                f'{bold_file} has {data.shape[0]} volumes after the {skip_vols} '
+                f'non-steady-state ones, but the mixing matrix has {mixing.shape[0]} rows.'
             )
-            betas = np.linalg.lstsq(regressors, data, rcond=None)[0][:-1]
 
-            # Denoise the data using the betas from just the bad components
-            confounds_idx = np.arange(rejected_components.shape[1])
-            pred_data = np.dot(rejected_components, betas[confounds_idx, :])
-            data_denoised = data - pred_data
+        # Z-score all of the components
+        rejected_components = stats.zscore(mixing[:, rejected_idx], axis=0)
+        accepted_components = stats.zscore(mixing[:, accepted_idx], axis=0)
+        data_denoised = denoise_timeseries(
+            data,
+            method=method,
+            rejected=rejected_components,
+            accepted=accepted_components,
+        )
 
-            # Save to file
+        if cifti:
+            out_file = os.path.abspath('denoised.dtseries.nii')
+            series_image(bold_img, data_denoised).to_filename(out_file)
+        else:
+            out_file = os.path.abspath('denoised.nii.gz')
             denoised_img = unmask(data_denoised, self.inputs.mask_file)
             denoised_img.header.set_zooms(bold_img.header.get_zooms())
             denoised_img.header.set_xyzt_units(*bold_img.header.get_xyzt_units())
+            denoised_img.to_filename(out_file)
 
-        self._results['denoised_file'] = os.path.abspath('denoised.nii.gz')
-        denoised_img.to_filename(self._results['denoised_file'])
+        self._results['denoised_file'] = out_file
+        return runtime
 
+
+def denoise_timeseries(data, *, method, rejected, accepted):
+    """Remove the rejected components from time series.
+
+    Parameters
+    ----------
+    data : :obj:`numpy.ndarray`
+        Time series, time by voxels (or grayordinates).
+    method : :obj:`str`
+        ``'aggr'``: regress out the rejected components; ``'orthaggr'``: regress out
+        their part orthogonal to the accepted ones; ``'nonaggr'``: fit both, and
+        subtract only the fit of the rejected ones.
+    rejected, accepted : :obj:`numpy.ndarray`
+        Z-scored component time series, time by components.
+
+    """
+    from nilearn.signal import clean
+
+    if method == 'nonaggr':
+        # Fit GLM to accepted components and rejected components (after adding a constant term)
+        regressors = np.hstack((rejected, accepted, np.ones((rejected.shape[0], 1))))
+        betas = np.linalg.lstsq(regressors, data, rcond=None)[0][:-1]
+
+        # Denoise the data using the betas from just the bad components
+        return data - np.dot(rejected, betas[: rejected.shape[1], :])
+
+    if method == 'orthaggr':
+        # Regress the good components out of the bad time series to get "pure evil" regressors
+        betas = np.linalg.lstsq(accepted, rejected, rcond=None)[0]
+        confounds = rejected - np.dot(accepted, betas)
+    else:
+        confounds = rejected
+
+    # Regress out the confounds as nilearn's NiftiMasker does (nothing else is cleaned)
+    return clean(
+        data,
+        detrend=False,
+        standardize=False,
+        standardize_confounds=True,
+        t_r=None,
+        low_pass=None,
+        high_pass=None,
+        confounds=confounds,
+    )
+
+
+class _CiftiSummaryInputSpec(_FMRISummaryInputSpec):
+    in_nifti = File(exists=True, desc='unused: a CIFTI series is plotted alone')
+    in_cifti = File(exists=True, mandatory=True, desc='CIFTI dense time series')
+
+
+class _CiftiSummaryOutputSpec(TraitedSpec):
+    out_file = File(exists=True, desc='written file path')
+
+
+class CiftiSummary(SimpleInterface):
+    """Carpet plot of a CIFTI dense time series alone, by grayordinate structure.
+
+    fMRIPrep's ``FMRISummary`` always loads a volumetric segmentation, to plot white
+    matter and CSF alongside the grayordinates.
+    """
+
+    input_spec = _CiftiSummaryInputSpec
+    output_spec = _CiftiSummaryOutputSpec
+
+    def _run_interface(self, runtime):
+        import nibabel as nb
+        from nipype.utils.filemanip import fname_presuffix
+        from nireports.reportlets.modality.func import fMRIPlot
+        from niworkflows.utils.timeseries import _cifti_timeseries
+
+        self._results['out_file'] = fname_presuffix(
+            self.inputs.in_cifti,
+            suffix='_fmriplot.svg',
+            use_ext=False,
+            newpath=runtime.cwd,
+        )
+        dataset, segments = _cifti_timeseries(nb.load(self.inputs.in_cifti))
+        # nireports' plot_carpet counts segments before dropping empty ones when it
+        # decimates rows, so structures absent from the series (e.g., the cerebellum)
+        # are dropped here
+        segments = {label: rows for label, rows in segments.items() if len(rows)}
+
+        # Confounds to plot above the carpet, as FMRISummary reads them
+        headers, units, names = [], {}, {}
+        for item in self.inputs.confounds_list:
+            if isinstance(item, list | tuple):
+                headers.append(item[0])
+                if item[1] is not None:
+                    units[item[0]] = item[1]
+
+                if len(item) > 2 and item[2] is not None:
+                    names[item[0]] = item[2]
+            else:
+                headers.append(item)
+
+        confounds = pd.read_csv(
+            self.inputs.confounds_file,
+            sep='	',
+            index_col=None,
+            dtype='float32',
+            na_filter=True,
+            na_values='n/a',
+        )
+        fig = fMRIPlot(
+            dataset,
+            segments=segments,
+            tr=self.inputs.tr,
+            confounds=confounds[headers].rename(columns=names),
+            units=units,
+            nskip=self.inputs.drop_trs,
+            paired_carpet=True,
+        ).plot()
+        fig.savefig(self._results['out_file'], bbox_inches='tight')
         return runtime

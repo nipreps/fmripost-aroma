@@ -195,19 +195,21 @@ def init_carpetplot_wf(
         the FoV
     metadata : :obj:`dict`
         BIDS metadata for BOLD file
+    cifti_output : :obj:`bool`
+        Whether ``bold`` is a CIFTI dense time series. It is then plotted alone, by
+        grayordinate structure, without the volumetric parcellation.
     name : :obj:`str`
         Name of workflow (default: ``bold_carpet_wf``)
 
     Inputs
     ------
     bold
-        BOLD image, in MNI152NLin6Asym space + 2mm resolution.
+        BOLD image, in MNI152NLin6Asym space + 2mm resolution, or a CIFTI dense time
+        series (``cifti_output``).
     bold_mask
-        BOLD series mask in same space as ``bold``.
+        BOLD series mask in same space as ``bold``; unused for CIFTI.
     confounds_file
         TSV of all aggregated confounds
-    cifti_bold
-        BOLD image in CIFTI format, to be used in place of volumetric BOLD
     crown_mask
         Mask of brain edge voxels
     acompcor_mask
@@ -228,6 +230,7 @@ def init_carpetplot_wf(
 
     from fmripost_aroma.config import DEFAULT_MEMORY_MIN_GB
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
+    from fmripost_aroma.interfaces.confounds import CiftiSummary
     from fmripost_aroma.interfaces.nipost import NiPostResampleImage
 
     inputnode = pe.Node(
@@ -236,7 +239,6 @@ def init_carpetplot_wf(
                 'bold',
                 'bold_mask',
                 'confounds_file',
-                'cifti_bold',
                 'dummy_scans',
                 'desc',
             ],
@@ -248,7 +250,7 @@ def init_carpetplot_wf(
 
     # Carpetplot and confounds plot
     conf_plot = pe.Node(
-        FMRISummary(
+        (CiftiSummary if cifti_output else FMRISummary)(
             tr=metadata['RepetitionTime'],
             confounds_list=[
                 ('trans_x', 'mm', 'x'),
@@ -274,8 +276,24 @@ def init_carpetplot_wf(
         mem_gb=DEFAULT_MEMORY_MIN_GB,
     )
 
+    workflow = Workflow(name=name)
+    workflow.connect([
+        (inputnode, conf_plot, [
+            ('confounds_file', 'confounds_file'),
+            ('dummy_scans', 'drop_trs'),
+        ]),
+        (inputnode, ds_report_bold_conf, [('desc', 'desc')]),
+        (conf_plot, ds_report_bold_conf, [('out_file', 'in_file')]),
+        (conf_plot, outputnode, [('out_file', 'out_carpetplot')]),
+    ])  # fmt:skip
+
+    if cifti_output:
+        # Rows are grouped by the structures of the dense time series
+        workflow.connect([(inputnode, conf_plot, [('bold', 'in_cifti')])])
+        return workflow
+
     parcels = pe.Node(niu.Function(function=_carpet_parcellation), name='parcels')
-    parcels.inputs.nifti = not cifti_output
+    parcels.inputs.nifti = True
 
     # Warp the segmentation into MNI152NLin6Asym, onto the grid of the BOLD series.
     # Nearest-neighbor interpolation keeps the labels (0-255) intact.
@@ -306,23 +324,11 @@ def init_carpetplot_wf(
         ),
         name='resample_parc',
     )
-
-    workflow = Workflow(name=name)
-    if cifti_output:
-        workflow.connect(inputnode, 'cifti_bold', conf_plot, 'in_cifti')
-
     workflow.connect([
         (inputnode, resample_parc, [('bold_mask', 'target_ref')]),
-        (inputnode, conf_plot, [
-            ('bold', 'in_nifti'),
-            ('confounds_file', 'confounds_file'),
-            ('dummy_scans', 'drop_trs'),
-        ]),
+        (inputnode, conf_plot, [('bold', 'in_nifti')]),
         (resample_parc, parcels, [('out_file', 'segmentation')]),
         (parcels, conf_plot, [('out', 'in_segm')]),
-        (inputnode, ds_report_bold_conf, [('desc', 'desc')]),
-        (conf_plot, ds_report_bold_conf, [('out_file', 'in_file')]),
-        (conf_plot, outputnode, [('out_file', 'out_carpetplot')]),
     ])  # fmt:skip
     return workflow
 

@@ -105,6 +105,19 @@ Its JSON sidecar records how the series was made:
     number came from: ``--dummy-scans`` (``user``), the non-steady-state columns of
     the confounds (``confounds``), ``fmriprep.toml``, or detection (``detected``).
 
+With ``--cifti-output`` (see :ref:`cifti_outputs`), *fMRIPrep*'s CIFTI dense time
+series is denoised too, at every grayordinate::
+
+  sub-<label>/
+    func/
+      sub-<label>_[specifiers]_space-fsLR_den-<density>_desc-<method>Denoised_bold.dtseries.nii
+      sub-<label>_[specifiers]_space-fsLR_den-<density>_desc-<method>Denoised_bold.json
+
+Its sidecar keeps the description of the grayordinates and the timing from
+*fMRIPrep*'s, and adds ``Sources`` (*fMRIPrep*'s dense time series, the mixing matrix
+and the classifications) and ``NonSteadyStateVolumes`` and
+``NonSteadyStateVolumesSource``, as above.
+
 ``dataset_description.json`` lists, in ``GeneratedBy``, fMRIPost-AROMA, the version of
 *nipost* that resampled any series fMRIPost-AROMA generated, and the *fMRIPrep* run
 whose derivatives were used.

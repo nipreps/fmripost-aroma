@@ -311,6 +311,7 @@ def init_single_run_wf(bold_file):
         bold_file,
         fmriprep_dirs=fmriprep_dirs,
         references=output_spaces,
+        cifti_density=config.workflow.cifti_output or None,
         filters=config.execution.bids_filters,
     )
     _log_run_inputs(run_inputs)
@@ -428,6 +429,55 @@ def init_single_run_wf(bold_file):
             'The BOLD series of every output space '
             f'({spaces_desc}) was denoised with the same ICA-AROMA mixing matrix and '
             'classifications, after its final resampling.\n'
+        )
+
+    # fMRIPrep's CIFTI dense time series is denoised as it was collected: it cannot be
+    # generated without surfaces
+    cifti_density = config.workflow.cifti_output
+    if config.workflow.denoise_method and cifti_density:
+        if not run_inputs.cifti:
+            raise ValueError(
+                f'fMRIPrep wrote no CIFTI dense time series at {cifti_density} '
+                f'grayordinates for {Path(bold_file).name}. fMRIPost-AROMA cannot '
+                'generate CIFTI outputs: run fMRIPrep with '
+                f'--cifti-output {cifti_density}, or drop --cifti-output.'
+            )
+
+        sidecar, sources = cifti_provenance(
+            run_inputs.cifti,
+            metadata=bold_metadata,
+            dummy_scans=dummy_scans,
+        )
+        denoise_cifti_wf = init_denoise_wf(
+            bold_file=bold_file,
+            metadata=bold_metadata,
+            entities={'space': 'fsLR', 'density': cifti_density},
+            cifti=True,
+            sidecar=sidecar,
+            sources=sources,
+            name=f'denoise_fsLR_den_{cifti_density}_wf',
+        )
+        denoise_cifti_wf.inputs.inputnode.bold_file = run_inputs.cifti
+        denoise_cifti_wf.inputs.inputnode.skip_vols = skip_vols
+        _connect_confounds(
+            workflow,
+            motion_wf,
+            run_inputs,
+            denoise_cifti_wf,
+            'inputnode.confounds_file',
+        )
+        workflow.connect([
+            (ica_aroma_wf, denoise_cifti_wf, [
+                ('outputnode.mixing', 'inputnode.mixing'),
+                ('outputnode.aroma_features', 'inputnode.classifications'),
+                ('outputnode.mixing_file', 'inputnode.mixing_file'),
+                ('outputnode.metrics_file', 'inputnode.metrics_file'),
+            ]),
+        ])  # fmt:skip
+        workflow.__desc__ += (
+            f"*fMRIPrep*'s CIFTI dense time series ({cifti_density} grayordinates) was "
+            'denoised with the same mixing matrix and classifications, at every '
+            'grayordinate.\n'
         )
 
     # Fill-in datasinks seen so far
@@ -725,6 +775,47 @@ def _absorb_desc(workflow, child):
     """
     workflow.__desc__ = (workflow.__desc__ or '') + (child.__desc__ or '')
     child.__desc__ = ''
+
+
+def cifti_provenance(cifti_file, *, metadata, dummy_scans):
+    """Return the sidecar and the source files of a denoised CIFTI dense time series.
+
+    The description of the grayordinates and the timing are kept from fMRIPrep's
+    sidecar, which denoising does not change.
+
+    Returns
+    -------
+    sidecar
+        Metadata of the denoised series, without ``Sources``.
+    sources
+        Paths of the files the series was computed from, before ICA-AROMA's mixing
+        matrix and classifications.
+
+    """
+    from fmripost_aroma.utils import fmriprep_records as records
+    from fmripost_aroma.utils.sidecars import collected_timing, denoised_metadata
+
+    # BIDS (and fMRIPrep) name the sidecar without the .dtseries extension; older
+    # fMRIPrep versions kept it
+    path = Path(cifti_file)
+    stem = path.name.split('.', 1)[0]
+    fmriprep_sidecar = {}
+    for sidecar_file in (path.with_name(f'{stem}.json'), path.with_name(f'{stem}.dtseries.json')):
+        if sidecar_file.is_file():
+            fmriprep_sidecar = records.load_sidecars([sidecar_file])[str(sidecar_file)]
+            break
+
+    kept = {
+        key: value
+        for key, value in fmriprep_sidecar.items()
+        if key not in ('Sources', 'RawSources')
+    }
+    sidecar = denoised_metadata(
+        collected_timing(fmriprep_sidecar) or _raw_timing(metadata),
+        dummy_scans=dummy_scans.count,
+        dummy_scans_source=dummy_scans.source,
+    )
+    return {**kept, **sidecar}, [cifti_file]
 
 
 def _sidecar_path(image):
