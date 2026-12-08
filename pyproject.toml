@@ -59,6 +59,7 @@ fmripost-aroma = "fmripost_aroma.cli.run:main"
 
 [dependency-groups]
 doc = [
+  "myst-parser >= 5.2.0",
   "sphinx >= 9.2",
   "sphinx-argparse >= 0.6.1",
   "sphinx_rtd_theme >= 3.1",
@@ -82,7 +83,6 @@ version-file = "src/fmripost_aroma/_version.py"
 [tool.hatch.build.targets.sdist]
 exclude = [
     ".git_archival.txt",  # No longer needed in sdist
-    "tests/data/ds000005-fmriprep",  # Out of scope for distribution
 ]
 
 [tool.hatch.build.targets.wheel]
