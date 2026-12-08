@@ -126,7 +126,8 @@ def init_single_subject_wf(subject_id: str):
     3.  Loop over runs.
     4.  Collect each run's associated files.
         -   Transform(s) to MNI152NLin6Asym
-        -   Confounds file
+        -   Confounds file, or (when fMRIPrep wrote none) a stand-in rebuilt from
+            the head-motion transforms
         -   ICA-AROMA uses its own standard-space edge, CSF, and brain masks,
             so we don't need to worry about those.
     5.  Collect the BOLD series in MNI152NLin6Asym-2mm, or generate it from the raw
@@ -314,32 +315,20 @@ def init_single_run_wf(bold_file):
     )
     _log_run_inputs(run_inputs)
 
-    if config.execution.derivatives and not run_inputs.confounds:
-        if config.workflow.dummy_scans is None:
-            raise ValueError(
-                'No confounds detected. '
-                'Automatical dummy scan detection cannot be performed. '
-                'Please set the `--dummy-scans` flag explicitly.'
-            )
-
-        # TODO: Calculate motion parameters from motion correction transform
-        raise ValueError('Motion parameters cannot be extracted from transforms yet.')
-
-    if config.workflow.dummy_scans is not None:
-        skip_vols = config.workflow.dummy_scans
-    else:
-        if not run_inputs.confounds:
-            raise ValueError(
-                'No confounds detected. '
-                'Automatical dummy scan detection cannot be performed. '
-                'Please set the `--dummy-scans` flag explicitly.'
-            )
-        skip_vols = get_nss(run_inputs.confounds)
+    # fMRIPrep's confounds, or a stand-in rebuilt from its head-motion transforms
+    motion_wf, skip_vols = _init_motion_confounds(
+        bold_file=bold_file,
+        run_inputs=run_inputs,
+        fmriprep_dirs=fmriprep_dirs,
+        has_raw_bold=bool(config.execution.derivatives),
+    )
+    if motion_wf is not None:
+        workflow.__desc__ += motion_wf.__desc__
 
     # Run ICA-AROMA
     ica_aroma_wf = init_ica_aroma_wf(bold_file=bold_file, metadata=bold_metadata, mem_gb=mem_gb)
-    ica_aroma_wf.inputs.inputnode.confounds = run_inputs.confounds
     ica_aroma_wf.inputs.inputnode.skip_vols = skip_vols
+    _connect_confounds(workflow, motion_wf, run_inputs, ica_aroma_wf, 'inputnode.confounds')
 
     # For every output space and the processing space (MNI152NLin6Asym:res-2), collect
     # fMRIPrep's BOLD series, or generate it from the raw data
@@ -389,7 +378,13 @@ def init_single_run_wf(bold_file):
                 name=f'denoise_{_space_slug(space_plan)}_wf',
             )
             denoise_wf.inputs.inputnode.skip_vols = skip_vols
-            denoise_wf.inputs.inputnode.confounds_file = run_inputs.confounds
+            _connect_confounds(
+                workflow,
+                motion_wf,
+                run_inputs,
+                denoise_wf,
+                'inputnode.confounds_file',
+            )
 
             workflow.connect([
                 (buffers[space_plan.key], denoise_wf, [
@@ -416,6 +411,109 @@ def init_single_run_wf(bold_file):
             workflow.get_node(node).inputs.source_file = bold_file
 
     return workflow
+
+
+def _init_motion_confounds(*, bold_file, run_inputs, fmriprep_dirs, has_raw_bold):
+    """Decide where a run's confounds come from, and how many volumes AROMA skips.
+
+    With fMRIPrep's confounds, nothing is built. Without them (``--level minimal`` or
+    ``resampling``), a stand-in is rebuilt from fMRIPrep's head-motion transforms, with
+    non-steady-state indicators for the volumes fMRIPrep treated as non-steady-state.
+
+    Returns
+    -------
+    motion_wf
+        The workflow that builds the stand-in confounds, or ``None`` when fMRIPrep's
+        confounds are used.
+    skip_vols
+        The number of initial volumes ICA-AROMA and denoising skip: ``--dummy-scans`` if
+        set, or else the number of non-steady-state volumes in the confounds.
+
+    """
+    from functools import partial
+
+    from fmripost_aroma.utils import fmriprep_records as records
+    from fmripost_aroma.utils.planning import (
+        agreed_setting,
+        missing_for_motion,
+        resolve_dummy_scans,
+    )
+    from fmripost_aroma.workflows.confounds import init_motion_confounds_wf
+
+    user_dummy_scans = config.workflow.dummy_scans
+    if run_inputs.confounds:
+        if user_dummy_scans is not None:
+            return None, user_dummy_scans
+
+        return None, get_nss(run_inputs.confounds)
+
+    run_name = Path(bold_file).name
+    missing = missing_for_motion(run_inputs)
+    if missing:
+        raise ValueError(
+            f'fMRIPrep wrote no confounds for {run_name}, and its motion parameters '
+            f'cannot be reconstructed: missing {", ".join(missing)}.'
+        )
+
+    log = config.loggers.workflow
+    configs = records.find_fmriprep_configs(fmriprep_dirs, run_inputs.entities)
+    # fMRIPrep records its head-motion method only in its configuration. Versions before
+    # --hmc-method only had MCFLIRT, which is still the default.
+    hmc_method = agreed_setting(configs, 'workflow', 'hmc_method', 'mcflirt')
+    if not configs:
+        log.warning(
+            f'No fmriprep.toml matches {run_name}, so its head-motion method is unknown; '
+            f"assuming fMRIPrep's default ({hmc_method}) for the stand-in confounds."
+        )
+
+    # Detection needs the raw series, which derivatives-only mode does not have
+    if has_raw_bold or agreed_setting(configs, 'workflow', 'dummy_scans') is not None:
+        fmriprep_dummy = resolve_dummy_scans(
+            fmriprep_configs=configs,
+            detect=partial(records.detect_dummy_scans, bold_file) if has_raw_bold else None,
+        )
+    elif user_dummy_scans is None:
+        raise ValueError(
+            f'fMRIPrep wrote no confounds for {run_name}, and the number of '
+            'non-steady-state volumes cannot be determined without the raw BOLD '
+            'series. Set --dummy-scans.'
+        )
+    else:
+        fmriprep_dummy = None
+
+    if fmriprep_dummy is None:
+        log.info(
+            f'fMRIPrep wrote no confounds for {run_name}, and its non-steady-state volumes '
+            'are unknown; the stand-in confounds have no non-steady-state indicators.'
+        )
+    else:
+        log.info(
+            f'fMRIPrep wrote no confounds for {run_name}; rebuilding its motion parameters '
+            f'({hmc_method}) with {fmriprep_dummy.count} non-steady-state volumes '
+            f'({fmriprep_dummy.source}).'
+        )
+
+    motion_wf = init_motion_confounds_wf(
+        hmc_xfm=run_inputs.hmc,
+        hmc_boldref=run_inputs.boldrefs['hmc'],
+        hmc_method=hmc_method,
+        hmc_method_assumed=not configs,
+        dummy_scans=fmriprep_dummy.count if fmriprep_dummy else None,
+    )
+    if user_dummy_scans is not None:
+        return motion_wf, user_dummy_scans
+
+    return motion_wf, fmriprep_dummy.count
+
+
+def _connect_confounds(workflow, motion_wf, run_inputs, target_wf, field):
+    """Feed fMRIPrep's confounds, or the stand-in built by ``motion_wf``, to ``field``."""
+    if motion_wf is None:
+        node, name = field.rsplit('.', 1)
+        setattr(target_wf.get_node(node).inputs, name, run_inputs.confounds)
+        return
+
+    workflow.connect([(motion_wf, target_wf, [('outputnode.confounds_file', field)])])
 
 
 def _init_space_buffers(

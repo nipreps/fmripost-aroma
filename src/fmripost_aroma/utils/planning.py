@@ -9,6 +9,7 @@ metadata, and does no I/O. Finding and loading the inputs is the caller's job.
 .. autofunction:: resolve_dummy_scans
 .. autofunction:: resolve_jacobian
 .. autofunction:: agreed_setting
+.. autofunction:: missing_for_motion
 .. autofunction:: is_native_resolution
 .. autofunction:: output_entities
 .. autoclass:: RunPlan
@@ -322,6 +323,30 @@ def _missing_for_generation(
     if kind != 'template' or is_native_resolution(spec):
         required.append(('coregistration BOLD reference', run_inputs.boldrefs.get('run')))
 
+    return [name for name, value in required if not value]
+
+
+def missing_for_motion(run_inputs: RunInputs) -> list[str]:
+    """List what is missing to rebuild a run's motion confounds, when fMRIPrep wrote none.
+
+    With fMRIPrep's confounds, nothing is needed. Without them, the motion parameters
+    are rebuilt from the head-motion transforms and the head-motion reference.
+
+    Examples
+    --------
+    >>> missing_for_motion(RunInputs(bold_file='bold.nii.gz', entities={}, confounds='c.tsv'))
+    []
+    >>> missing_for_motion(RunInputs(bold_file='bold.nii.gz', entities={}, hmc='hmc.txt'))
+    ['head-motion BOLD reference']
+
+    """
+    if run_inputs.confounds:
+        return []
+
+    required = [
+        ('head-motion transforms', run_inputs.hmc),
+        ('head-motion BOLD reference', run_inputs.boldrefs.get('hmc')),
+    ]
     return [name for name, value in required if not value]
 
 

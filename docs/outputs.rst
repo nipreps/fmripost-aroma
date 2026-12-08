@@ -123,6 +123,26 @@ Columns starting with ``aroma_motion_`` are the raw noise ICA component time ser
 Columns starting with ``aroma_orth_motion_`` are the noise ICA component time series,
 after z-scoring and orthogonalization with respect to the signal ICA component time series.
 
+Stand-in motion confounds
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+*fMRIPrep* writes no confounds at ``--level minimal`` or ``--level resampling``.
+For those runs, *fMRIPost-AROMA* rebuilds the confounds it needs from *fMRIPrep*'s
+head-motion transforms and head-motion reference, with the interfaces *fMRIPrep*'s
+confounds workflow uses, and writes them as::
+
+  sub-<label>/
+    func/
+      sub-<label>_[specifiers]_desc-motion_timeseries.tsv
+      sub-<label>_[specifiers]_desc-motion_timeseries.json
+
+The file has the six head-motion parameters (``trans_x``, ``trans_y``, ``trans_z``,
+``rot_x``, ``rot_y``, ``rot_z``), ``framewise_displacement``, and one
+``non_steady_state_outlierXX`` column per volume *fMRIPrep* treated as non-steady-state
+(from its configuration, or detected on the raw BOLD series as *fMRIPrep* detects them).
+It is a reconstruction, not an *fMRIPrep* output, and is used for ICA-AROMA's motion
+features and the carpet plots.
+
 Confounds and "carpet"-plot on the visual reports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

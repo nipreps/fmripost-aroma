@@ -25,8 +25,155 @@ Calculate BOLD confounds
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. autofunction:: init_carpetplot_wf
+.. autofunction:: init_motion_confounds_wf
 
 """
+
+#: fMRIPrep's head-motion estimators, as ``workflow.hmc_method`` names them
+HMC_METHODS = ('mcflirt', '3dvolreg')
+
+
+def init_motion_confounds_wf(
+    *,
+    hmc_xfm: str,
+    hmc_boldref: str,
+    hmc_method: str,
+    dummy_scans: int | None,
+    hmc_method_assumed: bool = False,
+    name: str = 'motion_confounds_wf',
+):
+    """Rebuild the motion confounds of a run for which fMRIPrep wrote no confounds.
+
+    fMRIPrep writes no confounds at ``--level minimal`` or ``resampling``. This workflow
+    reconstructs the columns fMRIPost-AROMA uses (the six motion parameters,
+    framewise displacement and the non-steady-state indicators) with the interfaces
+    fMRIPrep's confounds workflow uses (``fmriprep/workflows/bold/confounds.py``), from
+    the head-motion transforms and the head-motion reference fMRIPrep did write.
+    The result is written as ``desc-motion_timeseries.tsv``.
+
+    Parameters
+    ----------
+    hmc_xfm
+        fMRIPrep's head-motion transforms (``from-orig_to-boldref``).
+    hmc_boldref
+        fMRIPrep's head-motion reference (``desc-hmc_boldref``).
+    hmc_method
+        fMRIPrep's head-motion estimator, ``'mcflirt'`` or ``'3dvolreg'``, whose
+        conventions the motion parameters follow.
+    dummy_scans
+        Number of non-steady-state volumes fMRIPrep marked, or ``None`` if unknown
+        (then there are no ``non_steady_state_outlierXX`` columns).
+    hmc_method_assumed
+        Whether ``hmc_method`` is fMRIPrep's default, assumed for lack of a record,
+        rather than read from fMRIPrep's configuration. The sidecar says so.
+
+    Outputs
+    -------
+    confounds_file
+        The stand-in confounds TSV.
+
+    """
+    from nipype.interfaces import utility as niu
+    from nipype.pipeline import engine as pe
+    from niworkflows.engine.workflows import LiterateWorkflow as Workflow
+    from niworkflows.interfaces.confounds import FramewiseDisplacement, FSLMotionParams
+
+    from fmripost_aroma import config
+    from fmripost_aroma.interfaces.bids import DerivativesDataSink
+    from fmripost_aroma.interfaces.confounds import MotionConfounds
+
+    if hmc_method not in HMC_METHODS:
+        raise ValueError(
+            f'Unknown fMRIPrep head-motion method {hmc_method!r}; expected one of '
+            f'{", ".join(HMC_METHODS)}.'
+        )
+
+    if hmc_method == '3dvolreg':
+        from fmriprep.interfaces.confounds import AFNIMotionParams as MotionParams
+    else:
+        MotionParams = FSLMotionParams
+
+    workflow = Workflow(name=name)
+    workflow.__desc__ = (
+        '*fMRIPrep* wrote no confounds for this run, so the head-motion parameters '
+        f'(in the conventions of `{hmc_method}`) and framewise displacement [FD, '
+        '@power_fd_dvars] were reconstructed from its head-motion transforms, as '
+        "*fMRIPrep*'s confounds workflow computes them.\n"
+    )
+
+    outputnode = pe.Node(niu.IdentityInterface(fields=['confounds_file']), name='outputnode')
+
+    motion_params = pe.Node(
+        MotionParams(xfm_file=hmc_xfm, boldref_file=hmc_boldref),
+        name='motion_params',
+    )
+    fdisp = pe.Node(FramewiseDisplacement(), name='fdisp')
+    assemble = pe.Node(MotionConfounds(dummy_scans=dummy_scans), name='assemble')
+
+    def _trans(neg, pos):
+        return {
+            'Description': f'Translation along {neg}-{pos} axis, positive toward {pos}.',
+            'Units': 'mm',
+            'Method': hmc_method,
+        }
+
+    def _rot(axis, label, afni_note):
+        note = f' {afni_note}' if hmc_method == '3dvolreg' else ''
+        return {
+            'Description': f'Rotation about {axis} axis, also known as "{label}".{note}',
+            'Units': 'rad',
+            'Method': hmc_method,
+        }
+
+    ds_confounds = pe.Node(
+        DerivativesDataSink(
+            datatype='func',
+            desc='motion',
+            suffix='timeseries',
+            extension='tsv',
+            dismiss_entities=('echo', 'space', 'cohort', 'res', 'den'),
+            meta_dict={
+                'Description': (
+                    "A reconstruction of the motion columns of fMRIPrep's confounds, "
+                    'from its head-motion transforms, for a run fMRIPrep wrote no '
+                    'confounds for. It is not an fMRIPrep output.'
+                    + (
+                        ' No fMRIPrep configuration recorded the head-motion method, '
+                        f"so fMRIPrep's default ({hmc_method}) was assumed."
+                        if hmc_method_assumed
+                        else ''
+                    )
+                ),
+                'trans_x': _trans('left', 'right'),
+                'trans_y': _trans('posterior', 'anterior'),
+                'trans_z': _trans('inferior', 'superior'),
+                'rot_x': _rot('left-right', 'pitch', 'Negated from AFNI.'),
+                'rot_y': _rot(
+                    'posterior-anterior',
+                    'roll',
+                    'AFNI reports its negation as "yaw".',
+                ),
+                'rot_z': _rot('inferior-superior', 'yaw', 'AFNI reports as "roll".'),
+                'framewise_displacement': {
+                    'Description': 'Framewise displacement (Power et al., 2012).',
+                    'Units': 'mm',
+                },
+            },
+        ),
+        name='ds_motion_confounds',
+        run_without_submitting=True,
+        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+    )
+
+    workflow.connect([
+        (motion_params, fdisp, [('out_file', 'in_file')]),
+        (motion_params, assemble, [('out_file', 'motion_file')]),
+        (fdisp, assemble, [('out_file', 'fd_file')]),
+        (assemble, outputnode, [('confounds_file', 'confounds_file')]),
+        (assemble, ds_confounds, [('confounds_file', 'in_file')]),
+    ])  # fmt:skip
+
+    return workflow
 
 
 def init_carpetplot_wf(

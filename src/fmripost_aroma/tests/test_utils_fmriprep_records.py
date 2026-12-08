@@ -115,6 +115,33 @@ def test_detect_dummy_scans(tmp_path):
     assert detected > 0
 
 
+def test_detect_dummy_scans_is_cached_per_file(tmp_path, monkeypatch):
+    """Detection reads the whole series once per file, and never mixes files up."""
+    from niworkflows.interfaces import bold as nw_bold
+
+    calls = []
+
+    class _Detector:
+        def __init__(self, in_file):
+            self.in_file = in_file
+
+        def run(self):
+            calls.append(self.in_file)
+            n_dummy = 1 if self.in_file.endswith('a.nii.gz') else 3
+            return SimpleNamespace(outputs=SimpleNamespace(n_dummy=n_dummy))
+
+    monkeypatch.setattr(nw_bold, 'NonsteadyStatesDetector', _Detector)
+    records._detect_dummy_scans.cache_clear()
+    monkeypatch.chdir(tmp_path)
+    try:
+        assert records.detect_dummy_scans('a.nii.gz') == 1
+        assert records.detect_dummy_scans(tmp_path / 'a.nii.gz') == 1
+        assert records.detect_dummy_scans('b.nii.gz') == 3
+        assert calls == [str(tmp_path / 'a.nii.gz'), str(tmp_path / 'b.nii.gz')]
+    finally:
+        records._detect_dummy_scans.cache_clear()
+
+
 class _Estimator(SimpleNamespace):
     def paths(self):
         return self.sources

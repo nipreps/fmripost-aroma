@@ -16,6 +16,57 @@ from scipy import stats
 from fmripost_aroma import config
 
 
+class _MotionConfoundsInputSpec(BaseInterfaceInputSpec):
+    motion_file = File(exists=True, mandatory=True, desc='trans_* and rot_* motion parameters')
+    fd_file = File(exists=True, mandatory=True, desc='FramewiseDisplacement column')
+    dummy_scans = traits.Either(
+        None,
+        traits.Int(),
+        default=None,
+        usedefault=True,
+        desc='number of non-steady-state volumes fMRIPrep marked, if known',
+    )
+
+
+class _MotionConfoundsOutputSpec(TraitedSpec):
+    confounds_file = File(exists=True, desc='stand-in confounds TSV')
+
+
+class MotionConfounds(SimpleInterface):
+    """Assemble the stand-in for fMRIPrep's confounds, when fMRIPrep wrote none.
+
+    Columns are named as in fMRIPrep's confounds: the six motion parameters,
+    ``framewise_displacement`` (renamed from niworkflows' ``FramewiseDisplacement``, as
+    fMRIPrep's confounds workflow does), and one ``non_steady_state_outlierXX`` indicator
+    per non-steady-state volume (as nipype's CompCor writes them for fMRIPrep).
+    """
+
+    input_spec = _MotionConfoundsInputSpec
+    output_spec = _MotionConfoundsOutputSpec
+
+    def _run_interface(self, runtime):
+        motion = pd.read_table(self.inputs.motion_file)
+        fd = pd.read_table(self.inputs.fd_file)
+        confounds = motion[['trans_x', 'trans_y', 'trans_z', 'rot_x', 'rot_y', 'rot_z']].copy()
+        confounds['framewise_displacement'] = fd['FramewiseDisplacement'].to_numpy()
+
+        n_volumes = len(confounds)
+        dummy_scans = self.inputs.dummy_scans or 0
+        if dummy_scans > n_volumes:
+            raise ValueError(
+                f'{dummy_scans} non-steady-state volumes, but the series has {n_volumes}.'
+            )
+
+        for volume in range(dummy_scans):
+            indicator = np.zeros(n_volumes, dtype=int)
+            indicator[volume] = 1
+            confounds[f'non_steady_state_outlier{volume:02d}'] = indicator
+
+        self._results['confounds_file'] = os.path.join(runtime.cwd, 'motion_timeseries.tsv')
+        confounds.to_csv(self._results['confounds_file'], sep='\t', index=False, na_rep='n/a')
+        return runtime
+
+
 class _ICAConfoundsInputSpec(BaseInterfaceInputSpec):
     mixing = File(exists=True, desc='melodic mixing matrix')
     aroma_features = File(exists=True, desc='output confounds file extracted from ICA-AROMA')
