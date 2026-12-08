@@ -11,9 +11,10 @@
 
 fMRIPost-AROMA is a BIDS App for running ICA-AROMA on a preprocessed
 fMRI dataset.
-It is intended to replace the built-in workflow in fMRIPrep 23.0 and earlier,
-but accepts any BIDS derivatives dataset where BOLD images have been resampled
-to MNI152NLin6Asym at 2 mm3 resolution.
+It replaces the ICA-AROMA workflow built into fMRIPrep 23.0 and earlier.
+It runs on fMRIPrep derivatives that include BOLD series resampled to
+MNI152NLin6Asym at 2 mm resolution, or, given the raw BIDS dataset as well,
+generates that series itself from the raw BOLD and fMRIPrep's transforms.
 
 -----
 
