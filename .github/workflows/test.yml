@@ -72,7 +72,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-data
-          key: ds000005-${{ hashFiles('src/fmripost_aroma/tests/data/ds000005_files.json') }}
+          key: ds000005-${{ hashFiles('tests/data/ds000005_files.json') }}
           lookup-only: true
       - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         if: steps.restore.outputs.cache-hit != 'true'
@@ -84,14 +84,14 @@ jobs:
         if: steps.restore.outputs.cache-hit != 'true'
         run: >
           pixi run -e dev python -c
-          "import sys; from fmripost_aroma.tests.utils import fetch_test_data;
+          "import sys; from tests.utils import fetch_test_data;
           fetch_test_data(sys.argv[1])" "$RUNNER_TEMP/test-data"
       - name: Save test data
         if: steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-data
-          key: ds000005-${{ hashFiles('src/fmripost_aroma/tests/data/ds000005_files.json') }}
+          key: ds000005-${{ hashFiles('tests/data/ds000005_files.json') }}
 
   integration:
     # End-to-end runs on ds000005 sub-01 run-01, one scenario per job
@@ -110,7 +110,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-data
-          key: ds000005-${{ hashFiles('src/fmripost_aroma/tests/data/ds000005_files.json') }}
+          key: ds000005-${{ hashFiles('tests/data/ds000005_files.json') }}
           fail-on-cache-miss: true
       - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:

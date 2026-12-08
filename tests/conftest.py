@@ -1,7 +1,6 @@
 """Fixtures for the CircleCI tests."""
 
 import base64
-import importlib.resources
 import os
 import re
 from pathlib import Path
@@ -13,9 +12,7 @@ import pytest
 @pytest.fixture(scope='session')
 def data_dir():
     """Grab data directory."""
-    test_data = importlib.resources.files('fmripost_aroma.tests') / 'data'
-    with importlib.resources.as_file(test_data) as data:
-        yield data
+    return Path(__file__).resolve().parent / 'data'
 
 
 @pytest.fixture(scope='session')
@@ -25,7 +22,7 @@ def ds000005(tmp_path_factory):
     The files are downloaded into ``$FMRIPOST_AROMA_TEST_DATA`` if it is set (CI caches
     that directory), or else into a temporary directory.
     """
-    from fmripost_aroma.tests.utils import fetch_test_data
+    from tests.utils import fetch_test_data
 
     data_dir = os.getenv('FMRIPOST_AROMA_TEST_DATA') or tmp_path_factory.mktemp('test_data')
     return fetch_test_data(data_dir)
@@ -60,7 +57,7 @@ def _fslicense(tmp_path_factory):
 
 @pytest.fixture(scope='session')
 def base_config():
-    from fmripost_aroma.tests.tests import mock_config
+    from fmripost_aroma.utils.docs import mock_config
 
     return mock_config
 

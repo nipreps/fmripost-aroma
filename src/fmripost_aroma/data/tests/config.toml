@@ -10,21 +10,17 @@ version = "20.0.1"
 
 [execution]
 aggr_ses_reports = false
-bids_dir = "/home/runner/work/fmripost-aroma/fmripost-aroma/src/fmripost_aroma/tests/data"
 bids_description_hash = "5d42e27751bbc884eca87cb4e62b9a0cca0cd86f8e578747fe89b77e6c5b21e5"
 boilerplate_only = false
-log_dir = "/home/runner/work/fmripost-aroma/fmripost-aroma/src/fmripost_aroma/tests/data"
 log_level = 40
 low_mem = false
 md_only_boilerplate = false
 notrack = true
-output_dir = "/home/runner/work/fmripost-aroma/fmripost-aroma/src/fmripost_aroma/tests/out"
 output_spaces = "MNI152NLin6Asym:res-2"
 reports_only = false
 run_uuid = "20200306-105302_d365772b-fd60-4741-a722-372c2f558b50"
 participant_label = [ "01",]
 templateflow_home = "~/.cache/templateflow"
-work_dir = "/home/runner/work/fmripost-aroma/fmripost-aroma/src/fmripost_aroma/tests/work"
 write_graph = false
 
 [workflow]
@@ -32,7 +28,6 @@ err_on_warn = false
 melodic_dim = -200
 denoise_method = ["nonaggr", "orthaggr"]
 cifti_output = false
-dummy_scans = "auto"
 
 [nipype]
 crashfile_format = "txt"
@@ -47,6 +42,3 @@ stop_on_first_crash = false
 [nipype.plugin_args]
 maxtasksperchild = 1
 raise_insufficient = false
-
-[execution.bids_filters]
-reconstruction = "<Query.NONE: 1>"

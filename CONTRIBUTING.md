@@ -13,11 +13,11 @@ so push another commit or close and reopen the pull request to run the tests.
 
 ## Integration tests
 
-The integration tests (`src/fmripost_aroma/tests/test_cli.py`) run fMRIPost-AROMA end to end
+The integration tests (`tests/test_cli.py`) run fMRIPost-AROMA end to end
 on one run of ds000005, with fMRIPrep 23.2.2 outputs from
 [GIN](https://gin.g-node.org/nipreps-data/ds000005-fmriprep).
 The first run downloads about 800 MB, listed with checksums in
-`src/fmripost_aroma/tests/data/ds000005_files.json`;
+`tests/data/ds000005_files.json`;
 set `FMRIPOST_AROMA_TEST_DATA` to a directory to keep the download between runs.
 
 ```bash
