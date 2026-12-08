@@ -327,11 +327,6 @@ def init_single_run_wf(bold_file):
     if motion_wf is not None:
         _absorb_desc(workflow, motion_wf)
 
-    # Run ICA-AROMA
-    ica_aroma_wf = init_ica_aroma_wf(bold_file=bold_file, metadata=bold_metadata, mem_gb=mem_gb)
-    ica_aroma_wf.inputs.inputnode.skip_vols = skip_vols
-    _connect_confounds(workflow, motion_wf, run_inputs, ica_aroma_wf, 'inputnode.confounds')
-
     # For every output space and the processing space (MNI152NLin6Asym:res-2), collect
     # fMRIPrep's BOLD series, or generate it from the raw data
     plan = plan_run(
@@ -340,6 +335,17 @@ def init_single_run_wf(bold_file):
         has_raw_bold=bool(config.execution.derivatives),
         force_resample=config.workflow.force_resample,
     )
+
+    # Run ICA-AROMA
+    ica_aroma_wf = init_ica_aroma_wf(
+        bold_file=bold_file,
+        metadata=bold_metadata,
+        mem_gb=mem_gb,
+        sources=space_sources(plan.processing, bold_file=bold_file, run_inputs=run_inputs),
+    )
+    ica_aroma_wf.inputs.inputnode.skip_vols = skip_vols
+    _connect_confounds(workflow, motion_wf, run_inputs, ica_aroma_wf, 'inputnode.confounds')
+
     buffers, generation = _init_space_buffers(
         workflow,
         plan=plan,
@@ -733,8 +739,7 @@ def denoised_provenance(
             dummy_scans=dummy_scans.count,
             dummy_scans_source=dummy_scans.source,
         )
-        # Denoising selects and reconstructs voxels with the mask
-        return sidecar, [space_plan.bold, space_plan.mask]
+        return sidecar, space_sources(space_plan, bold_file=bold_file, run_inputs=run_inputs)
 
     stc = generation.stc
     timing = timing_metadata(
@@ -750,8 +755,21 @@ def denoised_provenance(
         jacobian=generation.jacobian if run_inputs.fmap_id else None,
         jacobian_source=generation.jacobian_source if run_inputs.fmap_id else None,
     )
+    return sidecar, space_sources(space_plan, bold_file=bold_file, run_inputs=run_inputs)
 
-    # fMRIPrep's boldref mask is resampled into each space, for denoising
+
+def space_sources(space_plan, *, bold_file, run_inputs):
+    """Return the files the BOLD series and brain mask of one space come from.
+
+    A collected series comes from fMRIPrep's series and mask in that space. A
+    generated series comes from the raw series, fMRIPrep's mask of the BOLD reference,
+    and every transform applied to them.
+    """
+    if space_plan.action == 'collect':
+        # The series is masked, and reconstructed, with its mask
+        return [space_plan.bold, space_plan.mask]
+
+    # fMRIPrep's boldref mask is resampled into each space
     sources = [bold_file, run_inputs.bold_mask, run_inputs.hmc]
     if space_plan.kind != 'func':
         sources += list(run_inputs.coreg_chain or ())
@@ -764,7 +782,7 @@ def denoised_provenance(
 
         sources += [run_inputs.run2fmap, *_listify(run_inputs.fieldmap['coeffs'])]
 
-    return sidecar, sources
+    return sources
 
 
 def _absorb_desc(workflow, child):

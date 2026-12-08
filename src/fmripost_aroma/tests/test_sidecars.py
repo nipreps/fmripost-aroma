@@ -4,6 +4,7 @@ import json
 from importlib.metadata import version
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from fmripost_aroma import config
@@ -239,8 +240,9 @@ def test_denoise_wf_writes_sidecar_and_sources(tmp_path, monkeypatch):
     raw_dir = tmp_path / 'raw'
     out_dir = tmp_path / 'out'
     raw_bold = raw_dir / 'sub-01' / 'func' / 'sub-01_task-rest_bold.nii.gz'
-    mixing = out_dir / 'sub-01' / 'func' / 'sub-01_task-rest_desc-melodic_mixing.tsv'
-    metrics = out_dir / 'sub-01' / 'func' / 'sub-01_task-rest_desc-aroma_metrics.tsv'
+    func_dir = out_dir / 'sub-01' / 'func'
+    mixing = func_dir / 'sub-01_task-rest_model-AROMA_param-mixing_timeseries.tsv'
+    metrics = func_dir / 'sub-01_task-rest_model-AROMA_metrics.tsv'
     sidecar = {'RepetitionTime': 2.0, 'SliceTimingCorrected': False}
 
     with mock_config():
@@ -277,8 +279,8 @@ def test_denoise_wf_writes_sidecar_and_sources(tmp_path, monkeypatch):
     result = source_uris.interface.run()
     assert result.outputs.out == [
         'bids:raw:sub-01/func/sub-01_task-rest_bold.nii.gz',
-        'bids::sub-01/func/sub-01_task-rest_desc-melodic_mixing.tsv',
-        'bids::sub-01/func/sub-01_task-rest_desc-aroma_metrics.tsv',
+        'bids::sub-01/func/sub-01_task-rest_model-AROMA_param-mixing_timeseries.tsv',
+        'bids::sub-01/func/sub-01_task-rest_model-AROMA_metrics.tsv',
     ]
 
 
@@ -303,6 +305,113 @@ def test_ica_aroma_wf_exposes_written_files(tmp_path):
     for sink, field in [('ds_mixing', 'mixing_file'), ('ds_aroma_features', 'metrics_file')]:
         edges = workflow._graph.get_edge_data(workflow.get_node(sink), outputnode)
         assert ('out_file', field) in edges['connect']
+
+
+def test_ica_outputs_have_bep039_sidecars(tmp_path, monkeypatch):
+    """The components map and mixing matrix get BEP039 metadata and Sources."""
+    from fmriprep.workflows.tests import mock_config
+
+    from fmripost_aroma.workflows.aroma import init_ica_aroma_wf
+
+    raw_dir = tmp_path / 'raw'
+    bold = raw_dir / 'sub-01' / 'func' / 'sub-01_task-rest_bold.nii.gz'
+    with mock_config():
+        config.execution.output_dir = tmp_path / 'out'
+        monkeypatch.setattr(
+            config.execution,
+            'dataset_links',
+            {'raw': str(raw_dir)},
+            raising=False,
+        )
+        config.workflow.denoise_method = ['nonaggr']
+        config.workflow.melodic_dim = -200
+        config.workflow.err_on_warn = False
+        config.seeds.init()
+        workflow = init_ica_aroma_wf(
+            bold_file=str(bold),
+            metadata={'RepetitionTime': 2.0},
+            mem_gb={'resampled': 1},
+            sources=[bold, None],  # Missing inputs are dropped
+        )
+
+    source_uris = workflow.get_node('ica_source_uris')
+    assert source_uris.inputs.in1 == [str(bold)]
+    assert source_uris.interface.run().outputs.out == [
+        'bids:raw:sub-01/func/sub-01_task-rest_bold.nii.gz',
+    ]
+
+    ica_metadata = workflow.get_node('ica_metadata')
+    for sink, field in [
+        ('ds_components', 'components_metadata'),
+        ('ds_mixing', 'mixing_metadata'),
+    ]:
+        sink_node = workflow.get_node(sink)
+        edges = workflow._graph.get_edge_data(ica_metadata, sink_node)
+        assert edges['connect'] == [(field, 'meta_dict')]
+        edges = workflow._graph.get_edge_data(source_uris, sink_node)
+        assert edges['connect'] == [('out', 'Sources')]
+
+    metrics = tmp_path / 'metrics.tsv'
+    metrics.write_text(
+        'component\tclassification\ttotal_variance_explained\n'
+        '1\taccepted\t0.2\n'
+        '2\trejected\t0.05\n'
+    )
+    ica_metadata.inputs.metrics_file = str(metrics)
+    ica_metadata.inputs.skip_vols = 3
+    ica_metadata.base_dir = str(tmp_path / 'work')
+    outputs = ica_metadata.run().outputs
+    components, mixing = outputs.components_metadata, outputs.mixing_metadata
+    for metadata in (components, mixing):
+        assert metadata['ModelDescriptionPath'] == 'bids::model-AROMA_bold.json'
+        assert metadata['ComponentsOrdered'] is True
+        assert metadata['ComponentsType'] == 'Timepoints'
+        assert metadata['VarianceExplained'] == {'1': 20.0, '2': 5.0}
+        assert metadata['Dropped'] == {'1': False, '2': True}
+
+    assert 'NonSteadyStateVolumes' not in components
+    assert mixing['NonSteadyStateVolumes'] == 3
+    assert 'The first 3 rows are zeros' in mixing['Description']
+
+
+def test_write_model_files(tmp_path):
+    """The BEP039 model files list every participant with a mixing matrix."""
+    from fmripost_aroma.utils.bids import write_model_files
+
+    for subject in ('02', '01'):
+        func_dir = tmp_path / f'sub-{subject}' / 'ses-1' / 'func'
+        func_dir.mkdir(parents=True)
+        (
+            func_dir / f'sub-{subject}_ses-1_task-rest_model-AROMA_space-MNI152NLin6Asym_res-2'
+            '_param-mixing_timeseries.tsv'
+        ).write_text('')
+
+    # A participant without ICA-AROMA outputs is not listed
+    (tmp_path / 'sub-03' / 'func').mkdir(parents=True)
+
+    write_model_files(tmp_path, melodic_dim=-200, melodic_seed=42, fsl_version='6.0.7.1')
+
+    models = pd.read_table(tmp_path / 'models.tsv')
+    assert models.columns.tolist() == ['model_id', 'datatype', 'description']
+    assert models[['model_id', 'datatype']].values.tolist() == [['AROMA', 'func']]
+
+    model = json.loads((tmp_path / 'model-AROMA_bold.json').read_text())
+    for key in ('ModelID', 'ModelType', 'Algorithm', 'AlgorithmParams', 'Software'):
+        assert key in model
+
+    assert model['ModelID'] == 'AROMA'
+    assert model['AlgorithmParams'] == {'dim': -200, 'mmthresh': 0.5, 'seed': 42}
+    assert model['Software'] == 'FSL MELODIC@6.0.7.1'
+    # A negative dimensionality is a maximum, not the number of dimensions
+    assert 'NDimensions' not in model
+
+    participants = pd.read_table(tmp_path / 'model-AROMA_participants.tsv')
+    assert participants['participant_id'].tolist() == ['sub-01', 'sub-02']
+
+    write_model_files(tmp_path, melodic_dim=20, melodic_seed=None)
+    model = json.loads((tmp_path / 'model-AROMA_bold.json').read_text())
+    assert model['NDimensions'] == 20
+    assert model['Software'] == 'FSL MELODIC'
 
 
 def test_fit_reports_resample_dseg_with_nipost():

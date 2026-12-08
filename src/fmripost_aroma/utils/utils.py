@@ -440,26 +440,3 @@ def _get_wf_name(bold_fname, prefix):
     fname = split_filename(bold_fname)[1]
     fname_nosub = '_'.join(fname.split('_')[1:-1])
     return f'{prefix}_{fname_nosub.replace("-", "_")}_wf'
-
-
-def _convert_to_tsv(in_file):
-    """Convert a file to TSV format.
-
-    Parameters
-    ----------
-    in_file : str
-        Input file.
-
-    Returns
-    -------
-    out_file : str
-        Output file.
-    """
-    import os
-
-    import numpy as np
-
-    out_file = os.path.abspath('out_file.tsv')
-    arr = np.loadtxt(in_file)
-    np.savetxt(out_file, arr, delimiter='\t')
-    return out_file
