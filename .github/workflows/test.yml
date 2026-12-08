@@ -36,8 +36,8 @@ jobs:
         environment: ['dev', 'min', 'py314']
 
     steps:
-      # No submodules: only the integration tests, deselected here, use the
-      # ds000005-fmriprep data on GIN, which intermittently refuses runners (HTTP 403)
+      # No submodules: the integration jobs below download the ds000005 data they need
+      # (with checksums), and these tests deselect them
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -56,4 +56,89 @@ jobs:
         if: ${{ always() }}
         with:
           files: coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  test-data:
+    # Download the integration-test inputs once and cache them for the scenario jobs.
+    # GIN intermittently refuses runners (HTTP 403), so downloads retry, and a cache hit
+    # skips GIN entirely until the manifest changes.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore test data
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-data
+          key: ds000005-${{ hashFiles('src/fmripost_aroma/tests/data/ds000005_files.json') }}
+          lookup-only: true
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        if: steps.restore.outputs.cache-hit != 'true'
+        with:
+          pixi-version: v0.85.0
+          environments: dev
+          locked: true
+      - name: Download test data
+        if: steps.restore.outputs.cache-hit != 'true'
+        run: >
+          pixi run -e dev python -c
+          "import sys; from fmripost_aroma.tests.utils import fetch_test_data;
+          fetch_test_data(sys.argv[1])" "$RUNNER_TEMP/test-data"
+      - name: Save test data
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-data
+          key: ds000005-${{ hashFiles('src/fmripost_aroma/tests/data/ds000005_files.json') }}
+
+  integration:
+    # End-to-end runs on ds000005 sub-01 run-01, one scenario per job
+    needs: test-data
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ['ds000005_deriv_only', 'ds000005_deriv_and_raw', 'ds000005_minimal_and_raw']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore test data
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-data
+          key: ds000005-${{ hashFiles('src/fmripost_aroma/tests/data/ds000005_files.json') }}
+          fail-on-cache-miss: true
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.85.0
+          environments: dev
+          locked: true
+      - name: Run ${{ matrix.scenario }}
+        env:
+          FMRIPOST_AROMA_TEST_DATA: ${{ runner.temp }}/test-data
+          FMRIPOST_AROMA_TEST_OUTPUT: ${{ runner.temp }}/out
+          SCENARIO: ${{ matrix.scenario }}
+        run: pixi run -e dev test-integration -m "$SCENARIO"
+        timeout-minutes: 90
+      - name: Upload outputs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.scenario }}
+          # Reports, tables and sidecars; the images are too large to keep
+          path: |
+            ${{ runner.temp }}/out
+            !${{ runner.temp }}/out/**/*.nii.gz
+            !${{ runner.temp }}/out/**/*.dtseries.nii
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        if: ${{ always() }}
+        with:
+          files: coverage.xml
+          flags: integration
           token: ${{ secrets.CODECOV_TOKEN }}

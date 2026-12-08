@@ -4,6 +4,7 @@ import base64
 import importlib.resources
 import os
 import re
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +16,31 @@ def data_dir():
     test_data = importlib.resources.files('fmripost_aroma.tests') / 'data'
     with importlib.resources.as_file(test_data) as data:
         yield data
+
+
+@pytest.fixture(scope='session')
+def ds000005(tmp_path_factory):
+    """ds000005 sub-01 run-01: raw BIDS (``raw``) and fMRIPrep 23.2.2 outputs (``fmriprep``).
+
+    The files are downloaded into ``$FMRIPOST_AROMA_TEST_DATA`` if it is set (CI caches
+    that directory), or else into a temporary directory.
+    """
+    from fmripost_aroma.tests.utils import fetch_test_data
+
+    data_dir = os.getenv('FMRIPOST_AROMA_TEST_DATA') or tmp_path_factory.mktemp('test_data')
+    return fetch_test_data(data_dir)
+
+
+@pytest.fixture
+def output_dir(tmp_path):
+    """Output directory of an integration test (``$FMRIPOST_AROMA_TEST_OUTPUT`` if set)."""
+    return Path(os.getenv('FMRIPOST_AROMA_TEST_OUTPUT') or tmp_path / 'out')
+
+
+@pytest.fixture
+def working_dir(tmp_path):
+    """Working directory of an integration test."""
+    return tmp_path / 'work'
 
 
 @pytest.fixture(scope='session', autouse=True)

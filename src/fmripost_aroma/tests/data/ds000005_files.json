@@ -1,0 +1,122 @@
+{
+  "fmriprep/dataset_description.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/dataset_description.json",
+    "size": 1008,
+    "sha256": "39969e6bc33aa789c2d3b4fd9942b5609b97f52b4c45a5285f44a2753cdcda49"
+  },
+  "fmriprep/sub-01/anat/sub-01_desc-brain_mask.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/anat/sub-01_desc-brain_mask.json",
+    "size": 130,
+    "sha256": "43f7aa4626958ea77e08cff757af758453bc65a5fbf7e776e7f15d7861376424"
+  },
+  "fmriprep/sub-01/anat/sub-01_desc-brain_mask.nii.gz": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/anat/sub-01_desc-brain_mask.nii.gz",
+    "size": 28420,
+    "sha256": "ca307538f1bc4691d136ee4edbeec6099cbf9f68fa093ac641ce6196a94f4946"
+  },
+  "fmriprep/sub-01/anat/sub-01_desc-preproc_T1w.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/anat/sub-01_desc-preproc_T1w.json",
+    "size": 28,
+    "sha256": "712a5cc49f8cfadc094e7697e54560894375206126275b55175cbb5a049a4bf3"
+  },
+  "fmriprep/sub-01/anat/sub-01_desc-preproc_T1w.nii.gz": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/anat/sub-01_desc-preproc_T1w.nii.gz",
+    "size": 19219666,
+    "sha256": "bf0f8994334479206142b663481ae0ab22a5956045a27d2d901383f5757ddff4"
+  },
+  "fmriprep/sub-01/anat/sub-01_dseg.nii.gz": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/anat/sub-01_dseg.nii.gz",
+    "size": 136053,
+    "sha256": "7854b350dc18e5faedaa8558c427dbb75c2a35f993008b690e8e01b94fcf8b63"
+  },
+  "fmriprep/sub-01/anat/sub-01_from-T1w_to-MNI152NLin6Asym_mode-image_xfm.h5": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/anat/sub-01_from-T1w_to-MNI152NLin6Asym_mode-image_xfm.h5",
+    "size": 74899905,
+    "sha256": "ae9f39a8fb83379c0e8ac1b315eed3870247a35baec99f56e56e0873191c4942"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-confounds_timeseries.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-confounds_timeseries.json",
+    "size": 89890,
+    "sha256": "8f752334307850635e32df3556e6e6af53c910ab7d66d5a0248f096103b874e6"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-confounds_timeseries.tsv": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-confounds_timeseries.tsv",
+    "size": 814007,
+    "sha256": "14ea02741be0c1c9f76ac3ae46b6e24044cf781e6a31fda525389681f026cb2f"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-coreg_boldref.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-coreg_boldref.json",
+    "size": 226,
+    "sha256": "d5247eb439c25eabfca853ee2898830a1baa3c011f45e09d23619022df8329b6"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-coreg_boldref.nii.gz": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-coreg_boldref.nii.gz",
+    "size": 217550,
+    "sha256": "d1c0899bd624c7d85fed7dd2a49b46045415f5387a6d59d030b1bdd0487e48fb"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-hmc_boldref.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-hmc_boldref.json",
+    "size": 141,
+    "sha256": "093c8c55c2ec7f7cae26916b05b4386d8985617b41443cf681ad78814153ae91"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-hmc_boldref.nii.gz": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_desc-hmc_boldref.nii.gz",
+    "size": 219271,
+    "sha256": "5abb1f2e68dce37c1b14ef691d29be5874ec2290023bd6a3a917758cc5df86c9"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_from-boldref_to-T1w_mode-image_desc-coreg_xfm.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_from-boldref_to-T1w_mode-image_desc-coreg_xfm.json",
+    "size": 140,
+    "sha256": "f39ca2d35f45319112d22c3d9fb4e0e7c136939b665b4b45a6da8703afe3e61b"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_from-boldref_to-T1w_mode-image_desc-coreg_xfm.txt": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_from-boldref_to-T1w_mode-image_desc-coreg_xfm.txt",
+    "size": 227,
+    "sha256": "75fb312581b516406ff36343e1abf1e1fcb35695e4e57ae13a6894204105d1c5"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_from-orig_to-boldref_mode-image_desc-hmc_xfm.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_from-orig_to-boldref_mode-image_desc-hmc_xfm.json",
+    "size": 141,
+    "sha256": "093c8c55c2ec7f7cae26916b05b4386d8985617b41443cf681ad78814153ae91"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_from-orig_to-boldref_mode-image_desc-hmc_xfm.txt": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_from-orig_to-boldref_mode-image_desc-hmc_xfm.txt",
+    "size": 48177,
+    "sha256": "2b3d88f700abdcd9b31691976c16f62d0bb8d4410d5854d5019f673200c7a33f"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_space-MNI152NLin6Asym_res-2_desc-brain_mask.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_space-MNI152NLin6Asym_res-2_desc-brain_mask.json",
+    "size": 97,
+    "sha256": "1702b79c88a6b72d81e0bc0e00c98ebfef018e788882b0dae6aa6672b677a609"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_space-MNI152NLin6Asym_res-2_desc-brain_mask.nii.gz": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_space-MNI152NLin6Asym_res-2_desc-brain_mask.nii.gz",
+    "size": 9824,
+    "sha256": "58027354247507d9e33f275ed401fe46078b6e4a8cf4b9ecaf4f6d1205212011"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_space-MNI152NLin6Asym_res-2_desc-preproc_bold.json": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_space-MNI152NLin6Asym_res-2_desc-preproc_bold.json",
+    "size": 217,
+    "sha256": "6fb60ff81f4895f814f970af5a1bd62e5a145252c54c60f1ae9228e5f365b1a8"
+  },
+  "fmriprep/sub-01/func/sub-01_task-mixedgamblestask_run-01_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz": {
+    "url": "https://gin.g-node.org/nipreps-data/ds000005-fmriprep/raw/main/sub-01/func/sub-01_task-mixedgamblestask_run-01_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz",
+    "size": 684769947,
+    "sha256": "c2b355b5f560d47d9ef58d70897da9b630e66977b5ad51eed7c02f2630e12230"
+  },
+  "raw/dataset_description.json": {
+    "url": "https://s3.amazonaws.com/openneuro.org/ds000005/dataset_description.json",
+    "size": 796,
+    "sha256": "4f4d40c342b398d473b7b15f2d5580d7d77724ff7aabd1f07a9b68fb40b38018"
+  },
+  "raw/task-mixedgamblestask_bold.json": {
+    "url": "https://s3.amazonaws.com/openneuro.org/ds000005/task-mixedgamblestask_bold.json",
+    "size": 67,
+    "sha256": "c21dcc9f56762b58cc42cecf44511ba2b6ef2828d1ab35cd7bfe5adbb6228927"
+  },
+  "raw/sub-01/func/sub-01_task-mixedgamblestask_run-01_bold.nii.gz": {
+    "url": "https://s3.amazonaws.com/openneuro.org/ds000005/sub-01/func/sub-01_task-mixedgamblestask_run-01_bold.nii.gz",
+    "size": 16511813,
+    "sha256": "609ae0a21822318fe4afcdbc6d13ee600f661fbd952af3402135879d34395dab"
+  }
+}
