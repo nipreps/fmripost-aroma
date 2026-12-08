@@ -1,12 +1,12 @@
 """Utility functions for tests."""
 
+import hashlib
+import json
 import os
 import subprocess
-import tarfile
+import time
 from contextlib import contextmanager
 from glob import glob
-from gzip import GzipFile
-from io import BytesIO
 from pathlib import Path
 
 import requests
@@ -20,47 +20,72 @@ def get_nodes(wf_results):
     return {node.fullname: node for node in wf_results.nodes}
 
 
-def download_test_data(dset, data_dir=None):
-    """Download test data."""
-    URLS = {
-        'ds005115_raw': 'https://upenn.box.com/shared/static',
-        'ds005115_resampling': 'https://upenn.box.com/shared/static',
-        'ds005115_deriv_no_mni6': 'https://upenn.box.com/shared/static',
-        'ds005115_deriv_mni6': 'https://upenn.box.com/shared/static',
-    }
-    if dset == '*':
-        for k in URLS:
-            download_test_data(k, data_dir=data_dir)
+def fetch_test_data(data_dir, manifest='ds000005_files.json'):
+    """Download the integration-test inputs listed in a manifest, verifying each file.
 
+    The manifest (in ``fmripost_aroma/tests/data``) maps each file's path below
+    ``data_dir`` to its URL, size and SHA-256 checksum. Files already present with the
+    right checksum are not downloaded again, so ``data_dir`` can be cached between runs.
+
+    Parameters
+    ----------
+    data_dir : :obj:`str` or :obj:`~pathlib.Path`
+        Directory to download the files into.
+    manifest : :obj:`str`
+        File name of the manifest.
+
+    Returns
+    -------
+    :obj:`~pathlib.Path`
+        ``data_dir``, with the ``raw`` and ``fmriprep`` datasets inside.
+
+    """
+    data_dir = Path(data_dir)
+    files = json.loads((Path(get_test_data_path()) / manifest).read_text())
+    for rel_path, info in files.items():
+        dest = data_dir / rel_path
+        if dest.is_file() and _sha256(dest) == info['sha256']:
+            continue
+
+        LOGGER.info(f'Downloading {info["url"]}')
+        _download(info['url'], dest)
+        if _sha256(dest) != info['sha256']:
+            raise RuntimeError(f'Checksum mismatch for {info["url"]}')
+
+    return data_dir
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as fobj:
+        for chunk in iter(lambda: fobj.read(1 << 20), b''):
+            digest.update(chunk)
+
+    return digest.hexdigest()
+
+
+def _download(url, dest, attempts=6):
+    """Download ``url`` to ``dest``, retrying with backoff (GIN refuses requests at times)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partial = dest.with_name(f'{dest.name}.part')
+    for attempt in range(1, attempts + 1):
+        try:
+            with requests.get(url, stream=True, timeout=600) as response:
+                response.raise_for_status()
+                with open(partial, 'wb') as fobj:
+                    for chunk in response.iter_content(chunk_size=1 << 20):
+                        fobj.write(chunk)
+
+        except requests.RequestException as err:
+            if attempt == attempts:
+                raise
+
+            LOGGER.warning(f'Download of {url} failed ({err}); retrying')
+            time.sleep(10 * attempt)
+            continue
+
+        partial.replace(dest)
         return
-
-    if dset not in URLS:
-        raise ValueError(f'dset ({dset}) must be one of: {", ".join(URLS.keys())}')
-
-    if not data_dir:
-        data_dir = os.path.join(os.path.dirname(get_test_data_path()), 'test_data')
-
-    dset_name = dset
-    if dset == 'ds001419':
-        dset_name = 'ds001419-fmriprep'
-
-    out_dir = os.path.join(data_dir, dset_name)
-
-    if os.path.isdir(out_dir):
-        LOGGER.info(
-            f'Dataset {dset} already exists. '
-            'If you need to re-download the data, please delete the folder.'
-        )
-        return out_dir
-    else:
-        LOGGER.info(f'Downloading {dset} to {out_dir}')
-
-    os.makedirs(out_dir, exist_ok=True)
-    with requests.get(URLS[dset], stream=True) as req:
-        with tarfile.open(fileobj=GzipFile(fileobj=BytesIO(req.content))) as t:
-            t.extractall(out_dir)
-
-    return out_dir
 
 
 def check_generated_files(output_dir, output_list_file):
@@ -198,9 +223,5 @@ def modified_environ(*remove, **update):
 
 
 def get_test_data_path():
-    """Return the path to test datasets, terminated with separator.
-
-    Test-related data are kept in tests folder in 'data'.
-    Based on function by Yaroslav Halchenko used in Neurosynth Python package.
-    """
-    return Path(__file__).resolve().parent.parent.parent.parent / 'tests' / 'data'
+    """Return the directory of the test data bundled with the package."""
+    return Path(__file__).resolve().parent / 'data'

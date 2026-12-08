@@ -112,6 +112,8 @@ fmripost-aroma = { path = ".", editable = false }
 [tool.pixi.feature.test.tasks]
 fetch-templates = "python scripts/fetch_templates.py"
 test = { cmd = "pytest --doctest-modules --cov fmripost_aroma --cov-report xml --junitxml=test-results.xml -v src/fmripost_aroma", depends-on = ["fetch-templates"] }
+# End-to-end runs on ds000005 (downloads ~800 MB); pass -m <marker> to select one
+test-integration = { cmd = "pytest -m integration --cov fmripost_aroma --cov-report xml --junitxml=test-results.xml -v src/fmripost_aroma/tests/test_cli.py", depends-on = ["fetch-templates"] }
 
 [tool.pixi.feature.doc.dependencies]
 python = "3.14.*"  # h5py has no wheels for newer Pythons
@@ -163,6 +165,8 @@ scikit-learn = ">=1.6"
 [tool.coverage.run]
 branch = true
 parallel = true
+# Measure the package, not the test suite that ships inside it
+omit = ["*/fmripost_aroma/tests/*"]
 
 [tool.coverage.report]
 exclude_lines = [
@@ -223,9 +227,9 @@ quote-style = "single"
 addopts = '-m "not integration"'
 markers = [
     "integration: mark test as an integration test",
-    "ds005115_deriv_only: ds005115 with full fMRIPrep and derivatives only",
-    "ds005115_deriv_and_raw: ds005115 with full fMRIPrep and raw BIDS",
-    "ds005115_resampling_and_raw: ds005115 with resampling-level fMRIPrep and raw BIDS",
+    "ds000005_deriv_only: ds000005 with full fMRIPrep outputs only",
+    "ds000005_deriv_and_raw: ds000005 with full fMRIPrep outputs and raw BIDS",
+    "ds000005_minimal_and_raw: ds000005 with minimal fMRIPrep outputs and raw BIDS",
 ]
 env = [
     "RUNNING_PYTEST = 1",
