@@ -162,19 +162,25 @@ The outputs of each run are stored in the ``func/`` subfolder::
     func/
       sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z_boldmap.nii.gz
       sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z_boldmap.json
+      sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z_desc-thresholded_boldmap.nii.gz
+      sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z_desc-thresholded_boldmap.json
       sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-mixing_timeseries.tsv
       sub-<label>_[specifiers]_model-AROMA_space-MNI152NLin6Asym_res-2_param-mixing_timeseries.json
       sub-<label>_[specifiers]_model-AROMA_metrics.tsv
       sub-<label>_[specifiers]_model-AROMA_metrics.json
 
 The components map (``param-components``) has the z-statistic map of each component
-along the fourth dimension.
+along the fourth dimension (MELODIC's ``melodic_IC.nii.gz``).
+The thresholded components map (``param-components_stat-z_desc-thresholded``) has the
+same maps after MELODIC's mixture-model thresholding (p > 0.5), merged from its
+``stats/thresh_zstat*`` files as the original ICA-AROMA does.
+ICA-AROMA computes its spatial features (edge and CSF fractions) on the thresholded maps.
 The mixing matrix (``param-mixing``) has the time series of each component, in columns
 named ``1`` to ``N``, in the order of the maps.
 MELODIC orders components by the variance they explain.
 The non-steady-state volumes, removed before ICA, are zeros in the mixing matrix.
 
-The sidecars of both hold the `BEP 039`_ metadata:
+The sidecars of the component maps and the mixing matrix hold the `BEP 039`_ metadata:
 ``ModelDescriptionPath`` (``bids::model-AROMA_bold.json``), ``ComponentsOrdered``,
 ``ComponentsOrderedDescription``, ``ComponentsType`` (``Timepoints``), ``Sources``
 (BIDS URIs of the BOLD series and brain mask ICA was run on, or, if fMRIPost-AROMA

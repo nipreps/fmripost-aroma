@@ -343,6 +343,7 @@ def test_ica_outputs_have_bep039_sidecars(tmp_path, monkeypatch):
     ica_metadata = workflow.get_node('ica_metadata')
     for sink, field in [
         ('ds_components', 'components_metadata'),
+        ('ds_components_thresholded', 'thresholded_metadata'),
         ('ds_mixing', 'mixing_metadata'),
     ]:
         sink_node = workflow.get_node(sink)
@@ -362,7 +363,9 @@ def test_ica_outputs_have_bep039_sidecars(tmp_path, monkeypatch):
     ica_metadata.base_dir = str(tmp_path / 'work')
     outputs = ica_metadata.run().outputs
     components, mixing = outputs.components_metadata, outputs.mixing_metadata
-    for metadata in (components, mixing):
+    thresholded = outputs.thresholded_metadata
+    assert 'thresholding' in thresholded['Description']
+    for metadata in (components, thresholded, mixing):
         assert metadata['ModelDescriptionPath'] == 'bids::model-AROMA_bold.json'
         assert metadata['ComponentsOrdered'] is True
         assert metadata['ComponentsType'] == 'Timepoints'
@@ -370,6 +373,7 @@ def test_ica_outputs_have_bep039_sidecars(tmp_path, monkeypatch):
         assert metadata['Dropped'] == {'1': False, '2': True}
 
     assert 'NonSteadyStateVolumes' not in components
+    assert 'NonSteadyStateVolumes' not in thresholded
     assert mixing['NonSteadyStateVolumes'] == 3
     assert 'The first 3 rows are zeros' in mixing['Description']
 

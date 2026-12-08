@@ -69,6 +69,7 @@ def test_ica_outputs_are_named_by_their_space(tmp_path, bold_file):
     for node_name, in_file in (
         ('ds_mixing', mixing),
         ('ds_components', components),
+        ('ds_components_thresholded', components),
         ('ds_aroma_features', mixing),
         ('ds_aroma_confounds', mixing),
     ):
@@ -84,6 +85,10 @@ def test_ica_outputs_are_named_by_their_space(tmp_path, bold_file):
         'ds_components': (
             'sub-01_task-rest_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z'
             '_boldmap.nii.gz'
+        ),
+        'ds_components_thresholded': (
+            'sub-01_task-rest_model-AROMA_space-MNI152NLin6Asym_res-2_param-components_stat-z'
+            '_desc-thresholded_boldmap.nii.gz'
         ),
         'ds_aroma_features': 'sub-01_task-rest_model-AROMA_metrics.tsv',
         'ds_aroma_confounds': 'sub-01_task-rest_model-AROMA_desc-confounds_timeseries.tsv',
