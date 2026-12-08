@@ -89,7 +89,7 @@ RUN mkdir -p /opt/afni-latest \
 # Connectome Workbench 1.5.0
 FROM downloader AS workbench
 RUN mkdir /opt/workbench && \
-    curl -sSLO https://www.humanconnectome.org/storage/app/media/workbench/workbench-linux64-v1.5.0.zip && \
+    curl -fsSLO --retry 5 --retry-delay 30 --connect-timeout 60 https://www.humanconnectome.org/storage/app/media/workbench/workbench-linux64-v1.5.0.zip && \
     unzip workbench-linux64-v1.5.0.zip -d /opt && \
     rm workbench-linux64-v1.5.0.zip && \
     rm -rf /opt/workbench/libs_linux64_software_opengl /opt/workbench/plugins_linux64 && \
