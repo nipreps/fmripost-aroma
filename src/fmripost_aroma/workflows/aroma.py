@@ -48,6 +48,14 @@ COMPONENTS_METADATA = {
     ),
     **_ICA_METADATA,
 }
+THRESHOLDED_METADATA = {
+    'Description': (
+        'Spatial maps of the components MELODIC estimated, as z-statistics, after '
+        'its mixture-model thresholding (p > 0.5), stacked along the fourth '
+        'dimension. ICA-AROMA computes its spatial features on these maps.'
+    ),
+    **_ICA_METADATA,
+}
 MIXING_METADATA = {
     'Description': (
         'Time series of the components MELODIC estimated (the mixing matrix), '
@@ -267,7 +275,7 @@ in the corresponding confounds file.
         niu.Function(
             function=_select_melodic_files,
             input_names=['melodic_dir'],
-            output_names=['mixing', 'component_maps', 'component_stats'],
+            output_names=['mixing', 'component_maps', 'thresholded_maps', 'component_stats'],
         ),
         name='select_melodic_files',
     )
@@ -285,7 +293,7 @@ in the corresponding confounds file.
         ]),
         (select_melodic_files, ica_aroma, [
             ('mixing', 'mixing'),
-            ('component_maps', 'component_maps'),
+            ('thresholded_maps', 'component_maps'),
             ('component_stats', 'component_stats'),
         ]),
         (ica_aroma, outputnode, [
@@ -352,7 +360,7 @@ in the corresponding confounds file.
         niu.Function(
             function=_ica_metadata,
             input_names=['metrics_file', 'skip_vols'],
-            output_names=['components_metadata', 'mixing_metadata'],
+            output_names=['components_metadata', 'thresholded_metadata', 'mixing_metadata'],
         ),
         name='ica_metadata',
         run_without_submitting=True,
@@ -385,6 +393,31 @@ in the corresponding confounds file.
         (select_melodic_files, ds_components, [('component_maps', 'in_file')]),
         (ica_metadata, ds_components, [('components_metadata', 'meta_dict')]),
         (ica_source_uris, ds_components, [('out', 'Sources')]),
+    ])  # fmt:skip
+
+    ds_components_thresholded = pe.Node(
+        DerivativesDataSink(
+            base_directory=config.execution.output_dir,
+            source_file=bold_file,
+            compress=True,
+            datatype='func',
+            model=MODEL_ID,
+            space='MNI152NLin6Asym',
+            res='2',
+            param='components',
+            statistic='z',
+            desc='thresholded',
+            suffix='boldmap',
+            dismiss_entities=('echo', 'den'),
+        ),
+        name='ds_components_thresholded',
+        run_without_submitting=True,
+        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+    )
+    workflow.connect([
+        (select_melodic_files, ds_components_thresholded, [('thresholded_maps', 'in_file')]),
+        (ica_metadata, ds_components_thresholded, [('thresholded_metadata', 'meta_dict')]),
+        (ica_source_uris, ds_components_thresholded, [('out', 'Sources')]),
     ])  # fmt:skip
 
     mixing_to_tsv = pe.Node(
@@ -741,8 +774,30 @@ def _add_volumes(bold_file, bold_cut_file, skip_vols):
 
 
 def _select_melodic_files(melodic_dir):
-    """Select the mixing and component maps from the Melodic output."""
+    """Select the mixing matrix and component maps from the MELODIC output.
+
+    Parameters
+    ----------
+    melodic_dir : str
+        MELODIC output directory, from a run with mixture modeling
+        (``--mmthresh``) and ``--Ostats``.
+
+    Returns
+    -------
+    mixing : str
+        Path to the mixing matrix (``melodic_mix``).
+    component_maps : str
+        Path to the unthresholded component z-maps (``melodic_IC.nii.gz``).
+    thresholded_maps : str
+        Path to a 4D file of the mixture-model thresholded component z-maps,
+        built from ``stats/thresh_zstat*.nii.gz`` by :func:`_merge_thresholded_maps`.
+        ICA-AROMA computes its spatial features on these maps.
+    component_stats : str
+        Path to the component statistics (``melodic_ICstats``).
+    """
     import os
+
+    from fmripost_aroma.workflows.aroma import _merge_thresholded_maps
 
     mixing = os.path.join(melodic_dir, 'melodic_mix')
     if not os.path.isfile(mixing):
@@ -756,7 +811,73 @@ def _select_melodic_files(melodic_dir):
     if not os.path.isfile(component_stats):
         raise FileNotFoundError(f'Missing MELODIC IC stats: {component_stats}')
 
-    return mixing, component_maps, component_stats
+    thresholded_maps = _merge_thresholded_maps(
+        melodic_dir,
+        component_maps,
+        os.path.abspath('melodic_IC_thr.nii.gz'),
+    )
+
+    return mixing, component_maps, thresholded_maps, component_stats
+
+
+def _merge_thresholded_maps(melodic_dir, component_maps, out_file):
+    """Merge MELODIC's mixture-model thresholded z-maps into one 4D file.
+
+    This follows ``runICA`` in the original ICA-AROMA (``ICA_AROMA_functions.py``),
+    which builds ``melodic_IC_thr.nii.gz`` from ``stats/thresh_zstat<N>.nii.gz``,
+    one file per component.
+    When the mixture model does not converge for a component,
+    its ``thresh_zstat`` file holds two maps,
+    and only the last one (from a null-hypothesis test) is usable,
+    so the last volume of each file is taken.
+
+    Parameters
+    ----------
+    melodic_dir : str
+        MELODIC output directory, containing a ``stats`` folder.
+    component_maps : str
+        Path to ``melodic_IC.nii.gz``, which sets the number of components
+        and the output header.
+    out_file : str
+        Path to write the merged 4D file to.
+
+    Returns
+    -------
+    out_file : str
+        Path to the merged 4D file, with one thresholded z-map per component.
+    """
+    import os
+
+    import nibabel as nb
+    import numpy as np
+
+    ic_img = nb.load(component_maps)
+    n_components = ic_img.shape[3] if ic_img.ndim == 4 else 1
+    maps = []
+    for i_comp in range(1, n_components + 1):
+        thresh_file = os.path.join(melodic_dir, 'stats', f'thresh_zstat{i_comp}.nii.gz')
+        if not os.path.isfile(thresh_file):
+            raise FileNotFoundError(
+                f'Missing MELODIC thresholded z-map for component {i_comp}: {thresh_file}'
+            )
+
+        thresh_img = nb.load(thresh_file)
+        if thresh_img.shape[:3] != ic_img.shape[:3]:
+            raise ValueError(
+                f'Thresholded z-map {thresh_file} has shape {thresh_img.shape}, '
+                f'which does not match the MELODIC ICs ({ic_img.shape}).'
+            )
+
+        thresh_data = np.asanyarray(thresh_img.dataobj, dtype=np.float32)
+        if thresh_data.ndim == 4:
+            thresh_data = thresh_data[..., -1]
+
+        maps.append(thresh_data)
+
+    out_img = nb.Nifti1Image(np.stack(maps, axis=-1), ic_img.affine, ic_img.header)
+    out_img.set_data_dtype(np.float32)
+    out_img.to_filename(out_file)
+    return out_file
 
 
 def _mixing_to_tsv(in_file):
@@ -784,7 +905,7 @@ def _mixing_to_tsv(in_file):
 
 
 def _ica_metadata(metrics_file, skip_vols):
-    """Return the BEP039 metadata of the components map and the mixing matrix.
+    """Return the BEP039 metadata of the component maps and the mixing matrix.
 
     Components are keyed by their number (1 to N), the column names of the mixing
     matrix. ``VarianceExplained`` is the percentage of the total variance MELODIC
@@ -799,7 +920,7 @@ def _ica_metadata(metrics_file, skip_vols):
     ...     'classification': ['accepted', 'rejected'],
     ...     'total_variance_explained': [0.125, 0.0625],
     ... }).to_csv('metrics.tsv', sep='\\t', index=False)
-    >>> components, mixing = _ica_metadata('metrics.tsv', skip_vols=2)
+    >>> components, thresholded, mixing = _ica_metadata('metrics.tsv', skip_vols=2)
     >>> components['VarianceExplained'], components['Dropped']
     ({'1': 12.5, '2': 6.25}, {'1': False, '2': True})
     >>> mixing['NonSteadyStateVolumes']
@@ -808,7 +929,11 @@ def _ica_metadata(metrics_file, skip_vols):
     """
     import pandas as pd
 
-    from fmripost_aroma.workflows.aroma import COMPONENTS_METADATA, MIXING_METADATA
+    from fmripost_aroma.workflows.aroma import (
+        COMPONENTS_METADATA,
+        MIXING_METADATA,
+        THRESHOLDED_METADATA,
+    )
 
     metrics = pd.read_table(metrics_file)
     labels = [str(i_comp + 1) for i_comp in range(metrics.shape[0])]
@@ -831,10 +956,11 @@ def _ica_metadata(metrics_file, skip_vols):
         )
 
     components_metadata = {**COMPONENTS_METADATA, **per_component}
+    thresholded_metadata = {**THRESHOLDED_METADATA, **per_component}
     mixing_metadata = {
         **MIXING_METADATA,
         'Description': mixing_description,
         'NonSteadyStateVolumes': int(skip_vols),
         **per_component,
     }
-    return components_metadata, mixing_metadata
+    return components_metadata, thresholded_metadata, mixing_metadata
