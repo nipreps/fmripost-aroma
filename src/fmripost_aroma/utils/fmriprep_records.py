@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import tomllib
 from collections.abc import Iterable, Mapping
+from functools import cache
 from pathlib import Path
 
 from fmripost_aroma.utils.planning import agreed_setting, select_fmriprep_configs
@@ -83,11 +84,18 @@ def detect_dummy_scans(bold_file: str | Path) -> int:
     Mirrors ``init_raw_boldref_wf`` (``fmriprep/workflows/bold/reference.py``), which
     runs niworkflows' ``NonsteadyStatesDetector`` on the raw BOLD series, and
     ``pass_dummy_scans`` without a user-set count.
+
+    Detection reads the whole series, so its result is cached per file.
     """
+    return _detect_dummy_scans(str(Path(bold_file).absolute()))
+
+
+@cache
+def _detect_dummy_scans(bold_file: str) -> int:
     from niworkflows.interfaces.bold import NonsteadyStatesDetector
     from niworkflows.utils.misc import pass_dummy_scans
 
-    result = NonsteadyStatesDetector(in_file=str(bold_file)).run()
+    result = NonsteadyStatesDetector(in_file=bold_file).run()
     return int(pass_dummy_scans(result.outputs.n_dummy, None))
 
 
