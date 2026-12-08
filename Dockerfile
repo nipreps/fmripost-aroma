@@ -62,11 +62,9 @@ FROM ${BASE_IMAGE} AS downloader
 RUN echo "2023.07.20"
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-                    binutils \
                     bzip2 \
                     ca-certificates \
-                    curl \
-                    unzip && \
+                    curl && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
 # AFNI
@@ -85,15 +83,6 @@ RUN mkdir -p /opt/afni-latest \
     --exclude "linux_openmp_64/meica.libs" \
     # Keep only what we use
     && find /opt/afni-latest -type f -not -name "3dTshift" -delete
-
-# Connectome Workbench 1.5.0
-FROM downloader AS workbench
-RUN mkdir /opt/workbench && \
-    curl -fsSLO --retry 5 --retry-delay 30 --connect-timeout 60 https://www.humanconnectome.org/storage/app/media/workbench/workbench-linux64-v1.5.0.zip && \
-    unzip workbench-linux64-v1.5.0.zip -d /opt && \
-    rm workbench-linux64-v1.5.0.zip && \
-    rm -rf /opt/workbench/libs_linux64_software_opengl /opt/workbench/plugins_linux64 && \
-    strip --remove-section=.note.ABI-tag /opt/workbench/libs_linux64/libQt5Core.so.5
 
 #
 # Main stage
@@ -156,16 +145,11 @@ RUN apt-get update -qq \
 
 # Install files from stages
 COPY --from=afni /opt/afni-latest /opt/afni-latest
-COPY --from=workbench /opt/workbench /opt/workbench
 
 # AFNI config
 ENV PATH="/opt/afni-latest:$PATH" \
     AFNI_IMSAVE_WARNINGS="NO" \
     AFNI_PLUGINPATH="/opt/afni-latest"
-
-# Workbench config
-ENV PATH="/opt/workbench/bin_linux64:$PATH" \
-    LD_LIBRARY_PATH="/opt/workbench/lib_linux64:$LD_LIBRARY_PATH"
 
 # Create a shared $HOME directory
 RUN useradd -m -s /bin/bash -G users fmripost_aroma
