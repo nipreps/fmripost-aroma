@@ -331,8 +331,21 @@ def _space_params(space: str, spec: dict) -> dict:
     >>> _space_params('func', {})
     {'space': None, 'res': None, 'res_alt': None, 'cohort': None}
 
+    fMRIPrep writes native-resolution outputs without ``res``, and ``anat`` as ``T1w``:
+
+    >>> _space_params('MNI152NLin2009cAsym', {'res': 'native'})
+    {'space': 'MNI152NLin2009cAsym', 'res': None, 'res_alt': None, 'cohort': None}
+    >>> _space_params('anat', {})
+    {'space': 'T1w', 'res': None, 'res_alt': None, 'cohort': None}
+
     """
+    if space == 'anat':
+        space = 'T1w'
+
     res = spec.get('res')
+    if res == 'native':
+        res = None
+
     res_alt = None
     if res is not None:
         res = str(res)

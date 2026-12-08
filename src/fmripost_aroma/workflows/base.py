@@ -29,7 +29,9 @@ fMRIPost AROMA workflows
 
 """
 
+import dataclasses
 import json
+import re
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -283,15 +285,14 @@ Functional data postprocessing
 def init_single_run_wf(bold_file):
     """Set up a single-run workflow for fMRIPost-AROMA."""
     from fmriprep.utils.misc import estimate_bold_mem_usage
-    from nipype.interfaces import utility as niu
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
-    from fmripost_aroma.utils.collect import PROCESSING_SPACE, collect_run
+    from fmripost_aroma.utils.collect import collect_run
     from fmripost_aroma.utils.planning import plan_run
     from fmripost_aroma.workflows.aroma import init_denoise_wf, init_ica_aroma_wf
     from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
 
-    spaces = config.workflow.spaces
+    output_spaces = get_output_spaces(config.workflow.spaces)
     omp_nthreads = config.nipype.omp_nthreads
 
     workflow = Workflow(name=_get_wf_name(bold_file, 'single_run'))
@@ -308,7 +309,7 @@ def init_single_run_wf(bold_file):
     run_inputs = collect_run(
         bold_file,
         fmriprep_dirs=fmriprep_dirs,
-        references=[(ref.space, ref.spec) for ref in spaces.references if ref.dim == 3],
+        references=output_spaces,
         filters=config.execution.bids_filters,
     )
     _log_run_inputs(run_inputs)
@@ -340,42 +341,25 @@ def init_single_run_wf(bold_file):
     ica_aroma_wf.inputs.inputnode.confounds = run_inputs.confounds
     ica_aroma_wf.inputs.inputnode.skip_vols = skip_vols
 
-    mni6_buffer = pe.Node(niu.IdentityInterface(fields=['bold', 'bold_mask']), name='mni6_buffer')
-
-    # Collect the processing space from fMRIPrep, or generate it from the raw data.
-    # Other output spaces come later; plan_run already checks them.
+    # For every output space and the processing space (MNI152NLin6Asym:res-2), collect
+    # fMRIPrep's BOLD series, or generate it from the raw data
     plan = plan_run(
         run_inputs,
-        [PROCESSING_SPACE],
+        output_spaces,
         has_raw_bold=bool(config.execution.derivatives),
         force_resample=config.workflow.force_resample,
     )
-    mni6 = plan.processing
+    buffers = _init_space_buffers(
+        workflow,
+        plan=plan,
+        bold_file=bold_file,
+        metadata=bold_metadata,
+        run_inputs=run_inputs,
+        fmriprep_dirs=fmriprep_dirs,
+        omp_nthreads=omp_nthreads,
+    )
+    mni6_buffer = buffers[plan.processing.key]
     anat2mni6 = run_inputs.anat2std.get('MNI152NLin6Asym')
-    if mni6.action == 'collect':
-        workflow.__desc__ += """\
-Preprocessed BOLD series in MNI152NLin6Asym:res-2 space were collected for ICA-AROMA
-classification.
-"""
-        mni6_buffer.inputs.bold = mni6.bold
-        mni6_buffer.inputs.bold_mask = mni6.mask
-    else:
-        bold_resample_wf = _init_generate_wf(
-            bold_file=bold_file,
-            metadata=bold_metadata,
-            run_inputs=run_inputs,
-            plan=mni6,
-            fmriprep_dirs=fmriprep_dirs,
-            omp_nthreads=omp_nthreads,
-            name='bold_MNI6_wf',
-        )
-        workflow.__desc__ += bold_resample_wf.__desc__
-        workflow.connect([
-            (bold_resample_wf, mni6_buffer, [
-                ('outputnode.bold', 'bold'),
-                ('outputnode.bold_mask', 'bold_mask'),
-            ]),
-        ])  # fmt:skip
 
     workflow.connect([
         (mni6_buffer, ica_aroma_wf, [
@@ -391,24 +375,39 @@ classification.
     func_fit_reports_wf.inputs.inputnode.anat_dseg = run_inputs.anat.get('dseg')
     workflow.connect([(mni6_buffer, func_fit_reports_wf, [('bold', 'inputnode.bold_mni6')])])
 
-    if config.workflow.denoise_method:
-        # Now denoise the output-space BOLD data using ICA-AROMA
-        denoise_wf = init_denoise_wf(bold_file=bold_file, metadata=bold_metadata)
-        denoise_wf.inputs.inputnode.skip_vols = skip_vols
-        denoise_wf.inputs.inputnode.space = 'MNI152NLin6Asym'
-        denoise_wf.inputs.inputnode.res = '2'
-        denoise_wf.inputs.inputnode.confounds_file = run_inputs.confounds
+    # Denoise the BOLD series of every output space with ICA-AROMA's mixing matrix and
+    # classifications, after its final resampling (denoising and resampling don't commute)
+    # With an empty --output-spaces, nothing is denoised
+    if config.workflow.denoise_method and plan.outputs:
+        for space_plan in plan.outputs:
+            denoise_wf = init_denoise_wf(
+                bold_file=bold_file,
+                metadata=bold_metadata,
+                entities=space_plan.entities,
+                # The carpet-plot parcellation is warped into MNI152NLin6Asym
+                carpetplots=space_plan.key == plan.processing.key,
+                name=f'denoise_{_space_slug(space_plan)}_wf',
+            )
+            denoise_wf.inputs.inputnode.skip_vols = skip_vols
+            denoise_wf.inputs.inputnode.confounds_file = run_inputs.confounds
 
-        workflow.connect([
-            (mni6_buffer, denoise_wf, [
-                ('bold', 'inputnode.bold_file'),
-                ('bold_mask', 'inputnode.bold_mask'),
-            ]),
-            (ica_aroma_wf, denoise_wf, [
-                ('outputnode.mixing', 'inputnode.mixing'),
-                ('outputnode.aroma_features', 'inputnode.classifications'),
-            ]),
-        ])  # fmt:skip
+            workflow.connect([
+                (buffers[space_plan.key], denoise_wf, [
+                    ('bold', 'inputnode.bold_file'),
+                    ('bold_mask', 'inputnode.bold_mask'),
+                ]),
+                (ica_aroma_wf, denoise_wf, [
+                    ('outputnode.mixing', 'inputnode.mixing'),
+                    ('outputnode.aroma_features', 'inputnode.classifications'),
+                ]),
+            ])  # fmt:skip
+
+        spaces_desc = ', '.join(space_plan.key for space_plan in plan.outputs)
+        workflow.__desc__ += (
+            'The BOLD series of every output space '
+            f'({spaces_desc}) was denoised with the same ICA-AROMA mixing matrix and '
+            'classifications, after its final resampling.\n'
+        )
 
     # Fill-in datasinks seen so far
     for node in workflow.list_node_names():
@@ -419,22 +418,102 @@ classification.
     return workflow
 
 
-def _init_generate_wf(
+def _init_space_buffers(
+    workflow,
     *,
+    plan,
     bold_file,
     metadata,
     run_inputs,
-    plan,
     fmriprep_dirs,
     omp_nthreads,
-    name,
 ):
-    """Resolve how fMRIPrep processed a run, and build the workflow that replays it."""
+    """Add one buffer per planned space, holding its BOLD series and brain mask.
+
+    Collected spaces get fMRIPrep's files. Generated spaces share one validated,
+    slice-timing corrected series, resampled into each space in one step.
+
+    Returns
+    -------
+    buffers
+        ``IdentityInterface`` nodes with ``bold`` and ``bold_mask``, keyed by space key.
+
+    """
+    from nipype.interfaces import utility as niu
+
+    from fmripost_aroma.workflows.resampling import init_bold_minimal_wf
+
+    buffers = {}
+    for space_plan in plan.spaces:
+        buffers[space_plan.key] = pe.Node(
+            niu.IdentityInterface(fields=['bold', 'bold_mask']),
+            name=f'buffer_{_space_slug(space_plan)}',
+        )
+
+    collected = [space_plan for space_plan in plan.spaces if space_plan.action == 'collect']
+    for space_plan in collected:
+        buffers[space_plan.key].inputs.bold = space_plan.bold
+        buffers[space_plan.key].inputs.bold_mask = space_plan.mask
+
+    if collected:
+        workflow.__desc__ += (
+            'Preprocessed BOLD series and brain masks were collected from *fMRIPrep* in '
+            f'{", ".join(space_plan.key for space_plan in collected)}.\n'
+        )
+
+    if not plan.generated:
+        return buffers
+
+    generation = _resolve_generation(
+        bold_file=bold_file,
+        metadata=metadata,
+        run_inputs=run_inputs,
+        fmriprep_dirs=fmriprep_dirs,
+    )
+    bold_minimal_wf = init_bold_minimal_wf(
+        bold_file=bold_file,
+        metadata=metadata,
+        stc=generation.stc,
+        stc_skip_vols=generation.stc_skip_vols,
+    )
+    workflow.__desc__ += bold_minimal_wf.__desc__
+    for space_plan in plan.generated:
+        bold_resample_wf = _init_generate_wf(
+            plan=space_plan,
+            generation=generation,
+            bold_file=bold_file,
+            metadata=metadata,
+            run_inputs=run_inputs,
+            omp_nthreads=omp_nthreads,
+        )
+        workflow.__desc__ += bold_resample_wf.__desc__
+        workflow.connect([
+            (bold_minimal_wf, bold_resample_wf, [
+                ('outputnode.bold_minimal', 'inputnode.bold_minimal'),
+            ]),
+            (bold_resample_wf, buffers[space_plan.key], [
+                ('outputnode.bold', 'bold'),
+                ('outputnode.bold_mask', 'bold_mask'),
+            ]),
+        ])  # fmt:skip
+
+    return buffers
+
+
+@dataclasses.dataclass(frozen=True)
+class _Generation:
+    """How fMRIPrep processed a run, to replay when generating its output spaces."""
+
+    stc: object
+    stc_skip_vols: int | None
+    jacobian: bool
+    fallback_trt: float | str | None
+
+
+def _resolve_generation(*, bold_file, metadata, run_inputs, fmriprep_dirs):
+    """Resolve how fMRIPrep processed a run, from its records and the overrides."""
     from functools import partial
 
-    import nibabel as nb
-
-    from fmripost_aroma.interfaces.nipost import estimate_resample_mem_gb
     from fmripost_aroma.utils import fmriprep_records as records
     from fmripost_aroma.utils.planning import (
         agreed_setting,
@@ -442,7 +521,6 @@ def _init_generate_wf(
         resolve_jacobian,
         resolve_stc,
     )
-    from fmripost_aroma.workflows.resampling import get_target_ref, init_bold_resample_wf
 
     configs = records.find_fmriprep_configs(fmriprep_dirs, run_inputs.entities)
     log = config.loggers.workflow
@@ -488,27 +566,108 @@ def _init_generate_wf(
     )
     log.info(f'Jacobian modulation ({jacobian.source}): {jacobian.apply}')
 
-    target_ref = get_target_ref(plan)
-    mem_gb = estimate_resample_mem_gb(
-        nb.load(bold_file).shape,
-        nb.load(target_ref).shape,
-        fieldmap=bool(run_inputs.fmap_id),
-        jacobian=jacobian.apply,
-    )
-    return init_bold_resample_wf(
-        bold_file=bold_file,
-        metadata=metadata,
-        run_inputs=run_inputs,
-        plan=plan,
-        target_ref=target_ref,
+    return _Generation(
         stc=stc,
         stc_skip_vols=stc_skip_vols,
         jacobian=jacobian.apply,
         fallback_trt=agreed_setting(configs, 'workflow', 'fallback_total_readout_time'),
+    )
+
+
+def _init_generate_wf(*, plan, generation, bold_file, metadata, run_inputs, omp_nthreads):
+    """Build the workflow that resamples the raw BOLD series into one space."""
+    import nibabel as nb
+
+    from fmripost_aroma.interfaces.nipost import estimate_resample_mem_gb
+    from fmripost_aroma.workflows.resampling import get_target_grid, init_bold_resample_wf
+
+    target = get_target_grid(plan, run_inputs)
+    mem_gb = estimate_resample_mem_gb(
+        nb.load(bold_file).shape,
+        target_shape(target, run_inputs.boldrefs.get('run')),
+        fieldmap=bool(run_inputs.fmap_id),
+        jacobian=generation.jacobian,
+    )
+    return init_bold_resample_wf(
+        metadata=metadata,
+        run_inputs=run_inputs,
+        plan=plan,
+        target=target,
+        jacobian=generation.jacobian,
+        fallback_trt=generation.fallback_trt,
         omp_nthreads=omp_nthreads,
         mem_gb=mem_gb,
-        name=name,
+        name=f'bold_{_space_slug(plan)}_wf',
     )
+
+
+def target_shape(target, boldref=None):
+    """Return the shape of a target grid, or an upper bound for a native-resolution one.
+
+    A native-resolution grid covers the extent of ``target.fixed_image`` at the voxel
+    size of ``boldref``. Its bound is the world-space bounding box of the image, which
+    contains the image even when it is oblique, plus one voxel per axis; clipping to
+    ``target.fov_mask`` can only make the grid smaller.
+    """
+    import itertools
+
+    import nibabel as nb
+    import numpy as np
+
+    fixed = nb.load(target.fixed_image)
+    if not target.keep_native:
+        return tuple(int(size) for size in fixed.shape[:3])
+
+    # Outer corners of the corner voxels, in world coordinates
+    edges = [(-0.5, size - 0.5) for size in fixed.shape[:3]]
+    corners = np.array([[*corner, 1.0] for corner in itertools.product(*edges)])
+    world = (fixed.affine @ corners.T)[:3]
+    extent = world.max(axis=1) - world.min(axis=1)
+    zooms = np.array(nb.load(boldref).header.get_zooms()[:3])
+    return tuple(int(size) + 1 for size in np.ceil(extent / zooms))
+
+
+def get_output_spaces(spaces):
+    """Return the output spaces the user requested, as ``(space, spec)`` pairs.
+
+    Only volumetric spaces are supported. Aliases whose outputs would have the same file
+    names (``T1w`` and ``anat``, ``func`` and ``run``, a template without a resolution
+    and with ``res-native``) are requested once, as first given.
+
+    Parameters
+    ----------
+    spaces : :obj:`~niworkflows.utils.spaces.SpatialReferences`
+        The spatial references of the configuration, checkpointed after parsing the
+        user's ``--output-spaces``.
+
+    """
+    from fmripost_aroma.utils.planning import output_entities
+
+    references = spaces.cached.references if spaces.is_cached() else spaces.references
+    surfaces = [str(ref) for ref in references if ref.dim != 3]
+    if surfaces:
+        raise ValueError(
+            f'Surface and CIFTI output spaces are not supported: {", ".join(surfaces)}.'
+        )
+
+    requested = {}
+    for ref in references:
+        entities = tuple(sorted(output_entities(ref.space, ref.spec).items()))
+        if entities in requested:
+            config.loggers.workflow.warning(
+                f'Output space {ref} writes the same files as {requested[entities]}; '
+                'it is requested once.'
+            )
+            continue
+
+        requested[entities] = ref
+
+    return [(ref.space, dict(ref.spec)) for ref in requested.values()]
+
+
+def _space_slug(plan):
+    """Return a node-name-safe label of a space, e.g. ``MNI152NLin6Asym_res_2``."""
+    return re.sub(r'[^0-9a-zA-Z]+', '_', plan.key).strip('_')
 
 
 def _estimator_methods(*, run_inputs, bold_file, configs):

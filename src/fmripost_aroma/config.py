@@ -265,7 +265,9 @@ class _Config:
                     v = str(v)
 
             if isinstance(v, SpatialReferences):
-                v = ' '.join(str(s) for s in v.references) or None
+                # Empty references are kept as '', so an empty --output-spaces
+                # (no outputs) survives a reload instead of becoming the default
+                v = ' '.join(str(s) for s in v.references)
 
             if isinstance(v, Reference):
                 v = str(v) or None
@@ -752,18 +754,19 @@ def init_spaces(checkpoint=True):
     """Initialize the :attr:`~workflow.spaces` setting."""
     from niworkflows.utils.spaces import Reference, SpatialReferences
 
-    spaces = execution.output_spaces or SpatialReferences()
-    if not isinstance(spaces, SpatialReferences):
+    # Without --output-spaces, denoise in the space ICA-AROMA runs in. An empty
+    # --output-spaces (already checkpointed by OutputReferencesAction) means no outputs.
+    spaces = execution.output_spaces
+    if spaces is None:
+        spaces = SpatialReferences([Reference('MNI152NLin6Asym', {'res': '2'})])
+    elif not isinstance(spaces, SpatialReferences):
         spaces = SpatialReferences(
-            [ref for s in spaces.split(' ') for ref in Reference.from_string(s)]
+            [ref for s in spaces.split(' ') if s for ref in Reference.from_string(s)]
         )
 
+    # The cached references are the output spaces (see workflows.base.get_output_spaces)
     if checkpoint and not spaces.is_cached():
         spaces.checkpoint()
-
-    # Add the default standard space if not already present (required by several sub-workflows)
-    if 'MNI152NLin6Asym' not in spaces.get_spaces(nonstandard=False, dim=(3,)):
-        spaces.add(Reference('MNI152NLin6Asym', {}))
 
     # Ensure user-defined spatial references for outputs are correctly parsed.
     # Certain options require normalization to a space not explicitly defined by users.

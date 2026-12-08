@@ -1,4 +1,4 @@
-"""Tests for the resampling options of the command-line parser."""
+"""Tests for the output-space and resampling options of the command-line parser."""
 
 import pytest
 
@@ -52,3 +52,14 @@ def test_slice_time_ref_aliases(tmp_path, value, expected):
 def test_invalid_options(tmp_path, args):
     with pytest.raises(SystemExit):
         _parse(tmp_path, *args)
+
+
+def test_output_spaces(tmp_path):
+    assert _parse(tmp_path).output_spaces is None
+
+    opts = _parse(tmp_path, '--output-spaces', 'MNI152NLin2009cAsym:res-2', 'T1w', 'func')
+    assert [str(ref) for ref in opts.output_spaces.references] == [
+        'MNI152NLin2009cAsym:res-2',
+        'T1w',
+        'func',
+    ]

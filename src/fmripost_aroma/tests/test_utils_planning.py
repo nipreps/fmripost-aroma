@@ -36,7 +36,7 @@ def _run_inputs(**kwargs):
             'MNI152NLin2009cAsym': 'anat2mni09.h5',
             'MNIPediatricAsym+1': 'anat2ped.h5',
         },
-        'anat': {'t1w_preproc': 'T1w.nii.gz'},
+        'anat': {'t1w_preproc': 'T1w.nii.gz', 'mask': 'T1w_mask.nii.gz'},
     }
     values.update(kwargs)
     return RunInputs(**values)
@@ -137,7 +137,7 @@ def test_plan_generate_anat(space):
 
 
 def test_plan_anat_accepts_t2w_reference():
-    run_inputs = _run_inputs(anat={'t2w_preproc': 'T2w.nii.gz'})
+    run_inputs = _run_inputs(anat={'t2w_preproc': 'T2w.nii.gz', 'mask': 'T2w_mask.nii.gz'})
     plan = plan_run(run_inputs, [('anat', {})], has_raw_bold=True)
     assert plan.outputs[0].action == 'generate'
 
@@ -158,6 +158,32 @@ def test_plan_generate_func(space):
     func = next(p for p in plan.spaces if p.space == space)
     assert func.action == 'generate'
     assert func.kind == 'func'
+
+
+def test_plan_anat_requires_brain_mask():
+    run_inputs = _run_inputs(anat={'t1w_preproc': 'T1w.nii.gz'})
+    with pytest.raises(ValueError, match='T1w: missing anatomical brain mask'):
+        plan_run(run_inputs, [('T1w', {})], has_raw_bold=True)
+
+
+@pytest.mark.parametrize(
+    ('space', 'needs_boldref'),
+    [
+        (('T1w', {}), True),
+        (MNI09, True),
+        (('MNI152NLin2009cAsym', {'res': 'native'}), True),
+        (('MNI152NLin2009cAsym', {'res': '2'}), False),
+    ],
+)
+def test_plan_native_resolution_requires_coreg_boldref(space, needs_boldref):
+    """The BOLD reference gives the resolution of native-resolution grids."""
+    run_inputs = _run_inputs(boldrefs={}, preproc=_preproc('MNI152NLin6Asym:res-2'))
+    if needs_boldref:
+        with pytest.raises(ValueError, match='missing coregistration BOLD reference'):
+            plan_run(run_inputs, [space], has_raw_bold=True)
+    else:
+        plan = plan_run(run_inputs, [space], has_raw_bold=True)
+        assert plan.outputs[0].action == 'generate'
 
 
 def test_plan_func_requires_coreg_boldref():

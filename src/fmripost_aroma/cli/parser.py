@@ -37,11 +37,10 @@ def _build_parser(**kwargs):
     from functools import partial
     from pathlib import Path
 
+    from niworkflows.utils.spaces import OutputReferencesAction
     from packaging.version import Version
 
     from fmripost_aroma.cli.version import check_latest, is_flagged
-
-    # from niworkflows.utils.spaces import OutputReferencesAction
 
     class ToDict(Action):
         def __call__(self, parser, namespace, values, option_string=None):
@@ -393,22 +392,24 @@ def _build_parser(**kwargs):
             "(default) reads it from fMRIPrep's run configuration and fieldmaps."
         ),
     )
-    # Disable output spaces until warping works
-    # g_conf.add_argument(
-    #     '--output-spaces',
-    #     nargs='*',
-    #     action=OutputReferencesAction,
-    #     help="""\
-    # Standard and non-standard spaces to resample denoised functional images to. \
-    # Standard spaces may be specified by the form \
-    # ``<SPACE>[:cohort-<label>][:res-<resolution>][...]``, where ``<SPACE>`` is \
-    # a keyword designating a spatial reference, and may be followed by optional, \
-    # colon-separated parameters. \
-    # Non-standard spaces imply specific orientations and sampling grids. \
-    # For further details, please check out \
-    # https://fmriprep.readthedocs.io/en/%s/spaces.html"""
-    #    % (currentv.base_version if is_release else 'latest'),
-    # )
+    g_conf.add_argument(
+        '--output-spaces',
+        nargs='*',
+        action=OutputReferencesAction,
+        help=(
+            'Spaces to write denoised BOLD series in. Standard spaces take the form '
+            '``<SPACE>[:cohort-<label>][:res-<resolution>]``, where ``<SPACE>`` is a '
+            'TemplateFlow template; without ``res``, the template is sampled at the '
+            'resolution of the BOLD series. The nonstandard spaces ``T1w``/``anat`` (the '
+            'anatomical reference) and ``func``/``run`` (the BOLD reference) are also '
+            "supported. Each space is collected from fMRIPrep's outputs, or generated from "
+            'the raw BOLD series (see "Options for resampling the raw BOLD series"). '
+            'The default is ``MNI152NLin6Asym:res-2``, the space ICA-AROMA runs in. '
+            'Without any value, no denoised series are written. '
+            'For details, see https://fmriprep.readthedocs.io/en/'
+            f'{currentv.base_version if is_release else "latest"}/spaces.html'
+        ),
+    )
     g_conf.add_argument(
         '--dummy-scans',
         required=False,

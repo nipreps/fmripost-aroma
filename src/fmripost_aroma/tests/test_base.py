@@ -1,5 +1,10 @@
 """Tests for fmripost_aroma.workflows."""
 
+from pathlib import Path
+
+import nibabel as nb
+import numpy as np
+import pytest
 from fmriprep.workflows.tests import mock_config
 
 from fmripost_aroma import config
@@ -39,8 +44,213 @@ def test_init_denoise_wf(tmp_path_factory):
         config.execution.output_dir = tempdir / 'out'
         config.execution.work_dir = tempdir / 'work'
 
+        config.workflow.denoise_method = ['nonaggr', 'aggr']
+
         wf = init_denoise_wf(
             bold_file='sub-01_task-rest_bold.nii.gz',
             metadata={'RepetitionTime': 2.0},
         )
         assert wf.name == 'denoise_task_rest_wf'
+        assert 'preproc_carpet_wf.conf_plot' in wf.list_node_names()
+
+        wf = init_denoise_wf(
+            bold_file='sub-01_task-rest_bold.nii.gz',
+            metadata={'RepetitionTime': 2.0},
+            entities={'space': 'MNIPediatricAsym', 'cohort': '1', 'res': '2'},
+            carpetplots=False,
+            name='denoise_MNIPediatricAsym_cohort_1_res_2_wf',
+        )
+        assert wf.name == 'denoise_MNIPediatricAsym_cohort_1_res_2_wf'
+        assert not [name for name in wf.list_node_names() if 'carpet' in name]
+        for method in ('nonaggr', 'aggr'):
+            datasink = wf.get_node(f'ds_denoised_{method}')
+            assert datasink.inputs.space == 'MNIPediatricAsym'
+            assert datasink.inputs.cohort == '1'
+            assert datasink.inputs.res == '2'
+            assert datasink.inputs.desc == f'{method}Denoised'
+
+
+def _references(*specs):
+    from niworkflows.utils.spaces import Reference, SpatialReferences
+
+    return SpatialReferences([ref for spec in specs for ref in Reference.from_string(spec)])
+
+
+def test_get_output_spaces():
+    from fmripost_aroma.workflows.base import get_output_spaces
+
+    spaces = _references('MNI152NLin2009cAsym:res-2', 'T1w', 'func')
+    spaces.checkpoint()
+    # References added after the checkpoint (e.g., for internal use) are not outputs
+    spaces += _references('MNI152NLin6Asym:res-1').references
+    assert get_output_spaces(spaces) == [
+        ('MNI152NLin2009cAsym', {'res': '2'}),
+        ('T1w', {}),
+        ('func', {}),
+    ]
+
+    # Before the checkpoint, every reference is an output
+    assert get_output_spaces(_references('MNI152NLin6Asym:res-2')) == [
+        ('MNI152NLin6Asym', {'res': '2'}),
+    ]
+
+    # An empty --output-spaces requests no outputs
+    empty = _references()
+    empty.checkpoint()
+    assert get_output_spaces(empty) == []
+
+    with pytest.raises(ValueError, match='fsaverage'):
+        get_output_spaces(_references('MNI152NLin6Asym:res-2', 'fsaverage:den-10k'))
+
+
+@pytest.mark.parametrize(
+    ('specs', 'expected'),
+    [
+        (['T1w', 'anat'], [('T1w', {})]),
+        (['func', 'run'], [('func', {})]),
+        (
+            ['MNI152NLin6Asym', 'MNI152NLin6Asym:res-native', 'MNI152NLin6Asym:res-2'],
+            [('MNI152NLin6Asym', {}), ('MNI152NLin6Asym', {'res': '2'})],
+        ),
+    ],
+)
+def test_get_output_spaces_drops_aliases(specs, expected):
+    """Aliases would write the same files, so each is requested once."""
+    from fmripost_aroma.workflows.base import get_output_spaces
+
+    assert get_output_spaces(_references(*specs)) == expected
+
+
+@pytest.mark.parametrize(
+    ('output_spaces', 'expected'),
+    [
+        (None, ['MNI152NLin6Asym:res-2']),
+        ('T1w MNI152NLin2009cAsym', ['T1w', 'MNI152NLin2009cAsym']),
+        ('', []),
+    ],
+)
+def test_init_spaces(output_spaces, expected):
+    old_output_spaces = config.execution.output_spaces
+    old_spaces = getattr(config.workflow, 'spaces', None)
+    try:
+        config.execution.output_spaces = output_spaces
+        config.init_spaces()
+        assert [str(ref) for ref in config.workflow.spaces.cached.references] == expected
+    finally:
+        config.execution.output_spaces = old_output_spaces
+        if old_spaces is None:
+            del config.workflow.spaces
+        else:
+            config.workflow.spaces = old_spaces
+
+
+def test_init_spaces_keeps_empty_cli_request(tmp_path):
+    """A bare --output-spaces means no outputs, not the default."""
+    from fmripost_aroma.cli.parser import _build_parser
+
+    opts = _build_parser().parse_args(
+        [str(tmp_path), str(tmp_path / 'out'), 'participant', '--output-spaces'],
+    )
+    old_output_spaces = config.execution.output_spaces
+    old_spaces = getattr(config.workflow, 'spaces', None)
+    try:
+        config.execution.output_spaces = opts.output_spaces
+        config.init_spaces()
+        assert config.workflow.spaces.cached.references == []
+
+        # The command line writes the configuration to TOML and reloads it
+        import toml
+
+        saved = toml.loads(toml.dumps(config.execution.get()))
+        assert saved['output_spaces'] == ''
+        config.execution.output_spaces = None
+        config.execution.load({'output_spaces': saved['output_spaces']}, init=False)
+        config.init_spaces()
+        assert config.workflow.spaces.cached.references == []
+    finally:
+        config.execution.output_spaces = old_output_spaces
+        if old_spaces is None:
+            del config.workflow.spaces
+        else:
+            config.workflow.spaces = old_spaces
+
+
+@pytest.mark.parametrize('angle', [0.0, np.pi / 4, np.pi / 7])
+def test_target_shape_bounds_sampling_reference(tmp_path, angle):
+    """The memory estimate's grid is at least as large as GenerateSamplingReference's."""
+    from niworkflows.interfaces.nibabel import GenerateSamplingReference
+
+    from fmripost_aroma.workflows.base import target_shape
+    from fmripost_aroma.workflows.resampling import TargetGrid
+
+    rotation = np.eye(4)
+    rotation[:2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    affine = rotation @ np.diag([2.0, 2.0, 2.0, 1.0])
+    affine[:3, 3] = [-50.0, -40.0, -30.0]
+    fixed = tmp_path / 'fixed.nii.gz'
+    nb.Nifti1Image(np.ones((50, 50, 40), 'u1'), affine).to_filename(fixed)
+    boldref = tmp_path / 'boldref.nii.gz'
+    bold_affine = np.diag([3.0, 3.0, 2.5, 1.0])
+    nb.Nifti1Image(np.ones((30, 30, 30), 'f4'), bold_affine).to_filename(boldref)
+
+    assert target_shape(TargetGrid(fixed_image=str(fixed))) == (50, 50, 40)
+
+    native = TargetGrid(fixed_image=str(fixed), keep_native=True)
+    bound = target_shape(native, str(boldref))
+    generated = GenerateSamplingReference(
+        fixed_image=str(fixed),
+        moving_image=str(boldref),
+        keep_native=True,
+    ).run(cwd=str(tmp_path))
+    actual = nb.load(generated.outputs.out_file).shape[:3]
+    assert all(b >= a for b, a in zip(bound, actual, strict=True)), (bound, actual)
+    # Not wildly larger than the actual grid
+    assert np.prod(bound) < 3 * np.prod(actual)
+
+
+def test_denoised_outputs_drop_source_entities(tmp_path):
+    """Entities of a source file in another space do not leak into the outputs."""
+    from fmripost_aroma.workflows.aroma import init_denoise_wf
+
+    in_file = tmp_path / 'in.nii.gz'
+    nb.Nifti1Image(np.zeros((2, 2, 2, 3), 'f4'), np.eye(4)).to_filename(in_file)
+    source = 'sub-01/func/sub-01_task-rest_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'
+
+    names = {}
+    config.workflow.denoise_method = ['nonaggr']
+    for label, entities in [
+        ('func', {}),
+        ('T1w', {'space': 'T1w'}),
+        ('native', {'space': 'MNI152NLin2009cAsym'}),
+        ('cohort', {'space': 'MNIPediatricAsym', 'cohort': '1', 'res': '1'}),
+    ]:
+        workflow = init_denoise_wf(
+            bold_file=source,
+            metadata={'RepetitionTime': 2.0},
+            entities=entities,
+            carpetplots=False,
+            name=f'denoise_{label}_wf',
+        )
+        interface = workflow.get_node('ds_denoised_nonaggr').interface
+        interface.inputs.base_directory = str(tmp_path / 'out')
+        interface.inputs.source_file = source
+        interface.inputs.in_file = str(in_file)
+        names[label] = Path(interface.run().outputs.out_file).name
+
+    assert names == {
+        'func': 'sub-01_task-rest_desc-nonaggrDenoised_bold.nii.gz',
+        'T1w': 'sub-01_task-rest_space-T1w_desc-nonaggrDenoised_bold.nii.gz',
+        'native': 'sub-01_task-rest_space-MNI152NLin2009cAsym_desc-nonaggrDenoised_bold.nii.gz',
+        'cohort': (
+            'sub-01_task-rest_space-MNIPediatricAsym_cohort-1_res-1_desc-nonaggrDenoised_bold.nii.gz'
+        ),
+    }
+
+
+def test_space_slug():
+    from fmripost_aroma.utils.planning import SpacePlan
+    from fmripost_aroma.workflows.base import _space_slug
+
+    plan = SpacePlan('MNIPediatricAsym', {'cohort': '1', 'res': '2'}, 'collect', 'template')
+    assert _space_slug(plan) == 'MNIPediatricAsym_cohort_1_res_2'
+    assert _space_slug(SpacePlan('T1w', {}, 'collect', 'anat')) == 'T1w'
