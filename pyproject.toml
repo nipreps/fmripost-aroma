@@ -165,6 +165,8 @@ scikit-learn = ">=1.6"
 [tool.coverage.run]
 branch = true
 parallel = true
+# Measure the package, not the test suite that ships inside it
+omit = ["*/fmripost_aroma/tests/*"]
 
 [tool.coverage.report]
 exclude_lines = [
