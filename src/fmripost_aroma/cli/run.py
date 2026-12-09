@@ -230,7 +230,9 @@ def main():
                 f'Report generation failed for {failed_reports} subjects',
                 level='error',
             )
-        sys.exit(int((errno + len(failed_reports)) > 0))
+        # sys.exit() records no exception, so migas_exit learns of failures from EXITCODE
+        EXITCODE = int((errno + len(failed_reports)) > 0)
+        sys.exit(EXITCODE)
 
 
 def _fsl_version():

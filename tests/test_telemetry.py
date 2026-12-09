@@ -190,6 +190,20 @@ def _failing_build_workflow(config_file, retval):
     return retval
 
 
+class _CrashingWorkflow:
+    """Stand-in for a built workflow whose execution fails."""
+
+    def run(self, **kwargs):
+        raise RuntimeError('Workflow did not execute cleanly')
+
+
+def _crashing_build_workflow(config_file, retval):
+    """Stand-in for build_workflow that succeeds and returns a workflow that fails to run."""
+    retval['return_code'] = 0
+    retval['workflow'] = _CrashingWorkflow()
+    return retval
+
+
 class _InlineProcess:
     """Run a multiprocessing target in this process."""
 
@@ -220,8 +234,8 @@ class _InlineManager:
 
 
 @contextmanager
-def _tracking_main(monkeypatch, tmp_path):
-    """Patch main()'s collaborators so it runs its tracking branch without a workflow."""
+def _tracking_main(monkeypatch, tmp_path, build_workflow=_failing_build_workflow):
+    """Patch main()'s collaborators so it runs its tracking branch without a real workflow."""
     import multiprocessing
 
     from fmripost_aroma.cli import parser, workflow
@@ -235,7 +249,8 @@ def _tracking_main(monkeypatch, tmp_path):
 
     registered = []
     monkeypatch.setattr(parser, 'parse_args', _parse_args)
-    monkeypatch.setattr(workflow, 'build_workflow', _failing_build_workflow)
+    monkeypatch.setattr(workflow, 'build_workflow', build_workflow)
+    monkeypatch.setattr(run, 'EXITCODE', run.EXITCODE)
     monkeypatch.setattr(multiprocessing, 'Process', _InlineProcess)
     monkeypatch.setattr(multiprocessing, 'Manager', _InlineManager)
     monkeypatch.setattr(atexit, 'register', registered.append)
@@ -273,3 +288,45 @@ def test_main_tracking_branch(monkeypatch, tmp_path, fake_telemetry):
     monkeypatch.setattr(run, 'EXITCODE', 1)
     run.migas_exit()
     assert fake_migas.add_breadcrumb.call_args.kwargs['status'] == 'F'
+
+
+def test_main_reports_failed_run(monkeypatch, tmp_path, fake_telemetry):
+    """A run whose workflow fails to execute is reported to migas as failed, not successful."""
+    from fmripost_aroma.cli import workflow
+    from fmripost_aroma.reports import core
+    from fmripost_aroma.utils import bids
+    from fmripost_aroma.utils.docs import mock_config
+
+    _, fake_migas = fake_telemetry
+    monkeypatch.setattr(workflow, 'build_boilerplate', lambda *args: None)
+    monkeypatch.setattr(core, 'generate_reports', lambda **kwargs: [])
+    monkeypatch.setattr(run, '_fsl_version', lambda: None)
+    for func in ('write_derivative_description', 'write_model_files', 'write_bidsignore'):
+        monkeypatch.setattr(bids, func, lambda *args, **kwargs: None)
+
+    with (
+        mock_config(),
+        _tracking_main(
+            monkeypatch,
+            tmp_path,
+            build_workflow=_crashing_build_workflow,
+        ),
+    ):
+        with pytest.raises(SystemExit) as excinfo:
+            run.main()
+
+    assert excinfo.value.code == 1
+    assert isinstance(excinfo.value.__context__, RuntimeError)
+    assert run.EXITCODE == 1
+
+    # sys.exit() records no exception, so migas_exit must learn of the failure from EXITCODE
+    monkeypatch.delattr(sys, 'last_type', raising=False)
+    monkeypatch.delattr(sys, 'last_exc', raising=False)
+    fake_migas.add_breadcrumb.reset_mock()
+    run.migas_exit()
+    fake_migas.add_breadcrumb.assert_called_once_with(
+        'nipreps/fmripost-aroma',
+        fmripost_aroma.__version__,
+        status='F',
+        status_desc='Completed with exitcode 1',
+    )
