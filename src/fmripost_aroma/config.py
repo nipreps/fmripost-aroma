@@ -209,6 +209,25 @@ except Exception:  # noqa: S110, BLE001
 DEBUG_MODES = ('compcor', 'fieldmaps', 'pdb')
 
 
+def _serialize_query(value):
+    """Write a PyBIDS ``Query`` as its ``repr`` (e.g., ``'<Query.NONE: 1>'``) for TOML.
+
+    Lists are processed element-wise, and every other value is returned unchanged.
+    A list may then mix types (e.g., ``[1, Query.ANY]`` becomes
+    ``[1, '<Query.REQUIRED: 2>']``, as ``ANY`` is an alias of ``REQUIRED``),
+    which TOML 1.0 allows, so :func:`load` reads ``config.toml`` with :mod:`tomllib`.
+    """
+    from bids.layout import Query
+
+    if isinstance(value, list | tuple):
+        return [_serialize_query(val) for val in value]
+
+    if isinstance(value, Query):
+        return repr(value)
+
+    return value
+
+
 def _unserialize_query(value):
     """Restore a PyBIDS ``Query`` written to ``config.toml``.
 
@@ -483,6 +502,17 @@ class execution(_Config):
     )
 
     @classmethod
+    def get(cls):
+        """Return defined settings, with PyBIDS ``Query`` filter values serialized."""
+        out = super().get()
+        if out.get('bids_filters'):
+            out['bids_filters'] = {
+                entity: _serialize_query(values) for entity, values in out['bids_filters'].items()
+            }
+
+        return out
+
+    @classmethod
     def init(cls):
         """Create a new BIDS Layout accessible with :attr:`~execution.layout`."""
         if cls.fs_license_file and Path(cls.fs_license_file).is_file():
@@ -742,7 +772,9 @@ def load(filename, skip=None, init=True):
     init : `bool` or :py:class:`~collections.abc.Container`
         Initialize all, none, or a subset of configurations.
     """
-    from toml import loads
+    # TOML 1.0 (unlike the ``toml`` package's reader) allows arrays of mixed types,
+    # such as BIDS filters mixing values and serialized ``Query`` members
+    from tomllib import loads
 
     skip = skip or {}
 

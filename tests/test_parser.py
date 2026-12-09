@@ -79,6 +79,29 @@ def test_bids_filter_file(tmp_path):
     }
 
 
+def test_bids_filter_file_lists(tmp_path):
+    """``null`` and ``"*"`` inside lists are converted to ``Query`` values too."""
+    from bids.layout import Query
+
+    filter_file = tmp_path / 'filters.json'
+    filter_file.write_text('{"run": [1, "*"], "session": ["01", null]}')
+    filters = _parse(tmp_path, '--bids-filter-file', str(filter_file)).bids_filters
+    assert filters == {'run': [1, Query.ANY], 'session': ['01', Query.NONE]}
+    assert filters['run'][1] is Query.ANY
+    assert filters['session'][1] is Query.NONE
+
+
+@pytest.mark.parametrize(('value', 'expected'), [('0', 0), ('4', 4)])
+def test_dummy_scans(tmp_path, value, expected):
+    assert _parse(tmp_path, '--dummy-scans', value).dummy_scans == expected
+
+
+@pytest.mark.parametrize('value', ['-1', 'two', '1.5'])
+def test_dummy_scans_invalid(tmp_path, value):
+    with pytest.raises(SystemExit):
+        _parse(tmp_path, '--dummy-scans', value)
+
+
 @pytest.mark.parametrize(
     'content',
     [
@@ -147,6 +170,36 @@ def test_explicit_dests(tmp_path):
     # Defaults are restored after the second parse
     assert parser.get_default('melodic_dim') == 0
     assert parser.get_default('work_dir') is not None
+
+
+@pytest.mark.parametrize(
+    ('args', 'dests'),
+    [
+        # OutputReferencesAction reads its destination from the namespace
+        (['--output-spaces', 'MNI152NLin6Asym:res-2', 'T1w'], {'output_spaces'}),
+        (['--output-spaces'], {'output_spaces'}),
+        # Repeated options read their earlier values
+        (['--output-spaces', 'T1w', '--output-spaces', 'func'], {'output_spaces'}),
+        (['-vv', '-v'], {'verbose_count'}),
+        (['--derivatives', 'fmriprep=/data/fmriprep'], {'derivatives'}),
+        (['--debug', 'all'], {'debug'}),
+    ],
+)
+def test_explicit_dests_custom_actions(tmp_path, args, dests):
+    """Actions that read the namespace work while the explicit options are detected."""
+    from argparse import Namespace
+
+    from fmripost_aroma.cli.parser import _explicit_dests
+
+    parser = _build_parser()
+    args = [str(tmp_path), str(tmp_path / 'out'), 'participant', *args]
+    expected = vars(parser.parse_args(args))
+    explicit = _explicit_dests(parser, args, Namespace(melodic_dim=20))
+    assert explicit == {'bids_dir', 'output_dir', 'analysis_level', 'melodic_dim', *dests}
+    # The values of the second parse are not used, but the defaults must be untouched
+    assert vars(parser.parse_args(args)).keys() == expected.keys()
+    assert parser.get_default('output_spaces') is None
+    assert parser.get_default('verbose_count') == 0
 
 
 def _config_parse(tmp_path, *args, execution='', namespace=None, wrap=list):
@@ -256,3 +309,60 @@ def test_config_file_iterator_args(tmp_path, restore_config):
     _config_parse(tmp_path, '--melodic-dimensionality', '20', wrap=iter)
     assert config.workflow.melodic_dim == 20
     assert config.workflow.err_on_warn is True
+
+
+def test_config_file_end_to_end(tmp_path, restore_config):
+    """Options given with a config file survive writing and reloading ``config.toml``.
+
+    This is what ``fmripost-aroma`` does: ``parse_args``, then ``config.to_filename``
+    and ``config.load`` (in the workflow-building process and after it).
+    """
+    from bids.layout import Query
+
+    config = restore_config
+    filter_file = tmp_path / 'filters.json'
+    filter_file.write_text('{"task": "rest", "run": [1, "*"], "session": ["01", null]}')
+    _config_parse(
+        tmp_path,
+        '--output-spaces',
+        'MNI152NLin6Asym:res-2',
+        'T1w',
+        '--bids-filter-file',
+        str(filter_file),
+        '--dummy-scans',
+        '3',
+    )
+
+    def _check():
+        filters = config.execution.bids_filters
+        assert filters == {
+            'task': 'rest',
+            'run': [1, Query.ANY],
+            'session': ['01', Query.NONE],
+        }
+        assert type(filters['run'][0]) is int
+        assert filters['run'][1] is Query.ANY
+        assert filters['session'][1] is Query.NONE
+        assert [str(ref) for ref in config.workflow.spaces.references] == [
+            'MNI152NLin6Asym:res-2',
+            'T1w',
+        ]
+        assert config.workflow.dummy_scans == 3
+        # Kept from the original config file
+        assert config.workflow.melodic_dim == 15
+        assert config.workflow.err_on_warn is True
+
+    config.init_spaces()
+    _check()
+
+    config_file = tmp_path / 'written.toml'
+    config.to_filename(config_file)
+
+    config.execution.bids_filters = None
+    config.execution.output_spaces = None
+    config.workflow.spaces = None
+    config.workflow.dummy_scans = None
+    config.workflow.melodic_dim = 0
+    config.workflow.err_on_warn = False
+    config.load(config_file, init=('execution',))
+    _check()

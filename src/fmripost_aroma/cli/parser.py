@@ -79,6 +79,18 @@ def _build_parser(**kwargs):
             raise parser.error("Argument can't be less than one.")
         return value
 
+    def _non_negative_int(value, parser):
+        """Ensure an argument is an integer that is not lower than 0."""
+        try:
+            value = int(value)
+        except ValueError:
+            raise parser.error(f'Argument must be an integer. Received {value}.') from None
+
+        if value < 0:
+            raise parser.error(f"Argument can't be negative. Received {value}.")
+
+        return value
+
     def _slice_time_ref(value, parser):
         """Parse a slice-time reference, as fMRIPrep's ``--slice-time-ref`` does."""
         value = {'start': 0, 'middle': 0.5}.get(value, value)
@@ -104,12 +116,22 @@ def _build_parser(**kwargs):
         return value[4:] if value.startswith('sub-') else value
 
     def _filter_pybids_none_any(dct):
-        import bids
+        """Convert ``null`` and ``"*"`` to PyBIDS ``Query`` values, also inside lists."""
+        from bids.layout import Query
 
-        return {
-            k: bids.layout.Query.NONE if v is None else (bids.layout.Query.ANY if v == '*' else v)
-            for k, v in dct.items()
-        }
+        def _convert(value):
+            if isinstance(value, list):
+                return [_convert(val) for val in value]
+
+            if value is None:
+                return Query.NONE
+
+            if value == '*':
+                return Query.ANY
+
+            return value
+
+        return {k: _convert(v) for k, v in dct.items()}
 
     def _bids_filter(value, parser):
         from json import JSONDecodeError, loads
@@ -154,6 +176,7 @@ def _build_parser(**kwargs):
     PathExists = partial(_path_exists, parser=parser)
     IsFile = partial(_is_file, parser=parser)
     PositiveInt = partial(_min_one, parser=parser)
+    NonNegativeInt = partial(_non_negative_int, parser=parser)
     BIDSFilter = partial(_bids_filter, parser=parser)
     SliceTimeRef = partial(_slice_time_ref, parser=parser)
 
@@ -449,7 +472,7 @@ def _build_parser(**kwargs):
         required=False,
         action='store',
         default=None,
-        type=int,
+        type=NonNegativeInt,
         help=(
             'Number of nonsteady-state volumes ICA-AROMA and denoising discard. '
             'Overrides automatic detection. This does not change the slice-timing '
@@ -597,15 +620,36 @@ def _explicit_dests(parser, args=None, namespace=None):
     The arguments are parsed a second time with every default suppressed, so only
     options (and positional arguments) that were actually passed, or preset on
     ``namespace``, end up in the namespace. The parser's defaults are restored afterwards.
+
+    Custom actions may read their destination (or another one) from the namespace
+    before setting it, e.g., niworkflows' ``OutputReferencesAction`` does
+    ``getattr(namespace, self.dest)``. So reading a destination that was not set
+    returns (a copy of) its original default, without adding it to the namespace.
     """
-    from argparse import SUPPRESS
+    from argparse import SUPPRESS, Namespace
+    from copy import deepcopy
 
     defaults = {action: action.default for action in parser._actions}
+    fallbacks = {
+        action.dest: default
+        for action, default in defaults.items()
+        if action.dest is not SUPPRESS and default is not SUPPRESS
+    }
+
+    class _ExplicitNamespace(Namespace):
+        def __getattr__(self, name):
+            # Only called for attributes that are not set
+            if name in fallbacks:
+                return deepcopy(fallbacks[name])
+
+            raise AttributeError(name)
+
+    explicit = _ExplicitNamespace(**vars(namespace or Namespace()))
     try:
         for action in defaults:
             action.default = SUPPRESS
 
-        explicit = parser.parse_args(args, namespace)
+        parser.parse_args(args, explicit)
     finally:
         for action, default in defaults.items():
             action.default = default
