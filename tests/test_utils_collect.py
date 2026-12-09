@@ -141,7 +141,16 @@ def test_collect_run_full(tmp_path):
         fmriprep_dirs=[root],
         references=[('MNI152NLin2009cAsym', {})],
     )
-    assert inputs.entities == {'subject': '01', 'task': 'rest', 'run': 1}
+    assert inputs.entities == {
+        'subject': '01',
+        'session': None,
+        'task': 'rest',
+        'acquisition': None,
+        'ceagent': None,
+        'reconstruction': None,
+        'direction': None,
+        'run': 1,
+    }
     assert _names(inputs.hmc) == (
         'sub-01_task-rest_run-1_from-orig_to-boldref_mode-image_desc-hmc_xfm.txt'
     )
@@ -386,3 +395,53 @@ def test_collect_run_cifti(tmp_path):
     # A described dense time series alone is not fMRIPrep's
     only_decoy = _make(tmp_path, 'decoy', {'01': {'anat': ANAT, 'func': [*FUNC_MINIMAL, decoy]}})
     assert collect_run(_raw(), fmriprep_dirs=[only_decoy], cifti_density='91k').cifti is None
+
+
+def _for_run(items, entities):
+    """Rewrite the test run's files for the run with ``entities``."""
+    return [
+        {**entities, **{key: value for key, value in item.items() if key not in RUN}}
+        for item in items
+    ]
+
+
+def test_collect_run_entities_do_not_leak(tmp_path):
+    """Runs that differ by an entity one of them lacks collect only their own files."""
+    cifti = {
+        'space': 'fsLR',
+        'den': '91k',
+        'suffix': 'bold',
+        'extension': '.dtseries.nii',
+    }
+    runs = {
+        'sub-01_task-rest': {'task': 'rest'},
+        'sub-01_task-rest_acq-mb': {'task': 'rest', 'acq': 'mb'},
+    }
+    func = []
+    for entities in runs.values():
+        func += _for_run([*FUNC_MINIMAL, *FUNC_FULL_EXTRA, *FUNC_FMAP, {**RUN, **cifti}], entities)
+
+    root = _make(tmp_path, 'leak', {'01': {'anat': ANAT, 'fmap': FMAP, 'func': func}})
+
+    for prefix in runs:
+        inputs = collect_run(
+            f'sub-01/func/{prefix}_bold.nii.gz',
+            fmriprep_dirs=[root],
+            references=[('MNI152NLin2009cAsym', {})],
+            cifti_density='91k',
+        )
+        files = [
+            inputs.hmc,
+            *inputs.coreg_chain,
+            inputs.run2fmap,
+            inputs.confounds,
+            inputs.bold_mask,
+            *inputs.preproc_sidecars,
+            *(path for found in inputs.preproc.values() for path in found.values()),
+            inputs.cifti,
+        ]
+        assert len(inputs.preproc_sidecars) == 2
+        assert len(inputs.preproc) == 2
+        for path in files:
+            assert _names(path).startswith(f'{prefix}_'), path
+            assert ('acq-mb' in _names(path)) == ('acq-mb' in prefix), path

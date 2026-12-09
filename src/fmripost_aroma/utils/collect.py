@@ -146,21 +146,44 @@ def template_key(space: str, spec: dict) -> str:
 def run_entities(bold_file: str | Path, filters: dict | None = None) -> dict:
     """Return the entities that identify the run of ``bold_file``.
 
+    Every entity of :data:`RUN_ENTITIES` is returned. Those absent from the file
+    name are ``None``, which PyBIDS queries read as "absent", so that queries for
+    the run's derivatives do not match runs that differ only by having one of them
+    (e.g., ``task-rest_acq-mb`` for ``task-rest``).
+
+    ``filters`` only supply the subject, when it cannot be parsed from the path:
+    the file name identifies the run.
+
     Examples
     --------
-    >>> run_entities(
+    >>> entities = run_entities(
     ...     'sub-01/ses-1/func/sub-01_ses-1_task-rest_run-2_space-MNI152NLin6Asym_'
     ...     'res-2_desc-preproc_bold.nii.gz'
     ... )
+    >>> {key: value for key, value in entities.items() if value is not None}
     {'subject': '01', 'session': '1', 'task': 'rest', 'run': 2}
+    >>> [key for key, value in entities.items() if value is None]
+    ['acquisition', 'ceagent', 'reconstruction', 'direction']
+
+    The file name wins over ``filters``:
+
+    >>> entities = run_entities(
+    ...     'sub-01_task-rest_acq-mb_bold.nii.gz',
+    ...     {'subject': '01', 'acquisition': 'other', 'run': 1},
+    ... )
+    >>> {key: value for key, value in entities.items() if value is not None}
+    {'subject': '01', 'task': 'rest', 'acquisition': 'mb'}
 
     """
-    entities = {key: value for key, value in (filters or {}).items() if key in RUN_ENTITIES}
     parsed = parse_file_entities(str(bold_file))
-    entities.update({key: parsed[key] for key in RUN_ENTITIES if key in parsed})
-    if 'subject' not in entities:
+    entities = {key: parsed.get(key) for key in RUN_ENTITIES}
+    if entities['subject'] is None:
         # PyBIDS only parses the subject after a path separator (sub-<label>/...)
+        entities['subject'] = (filters or {}).get('subject')
+
+    if entities['subject'] is None:
         raise ValueError(f'Cannot determine the subject of {bold_file}')
+
     return entities
 
 
