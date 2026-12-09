@@ -82,6 +82,12 @@ def test_generate_reports_does_not_leak_between_subjects(tmp_path, monkeypatch):
     assert by_subject['03'][0]['bootstrap_file'] == data.load('reports-spec-anat.yml')
     func_calls = by_subject['03'][1:]
     assert [call['session'] for call in func_calls] == ['x', 'y', 'z']
+    # Each session's failure log has its own file, so failures do not overwrite each other.
+    assert [call['errorname'] for call in func_calls] == [
+        'report-uuid-03-ses-x-func.err',
+        'report-uuid-03-ses-y-func.err',
+        'report-uuid-03-ses-z-func.err',
+    ]
     assert all(call['bootstrap_file'] == data.load('reports-spec-func.yml') for call in func_calls)
 
 

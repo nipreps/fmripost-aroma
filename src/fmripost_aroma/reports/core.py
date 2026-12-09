@@ -149,7 +149,7 @@ def generate_reports(
                     bootstrap_file=data.load('reports-spec-func.yml'),
                     out_filename=html_report,
                     reportlets_dir=reportlets_dir,
-                    errorname=f'report-{run_uuid}-{subject_label}-func.err',
+                    errorname=f'report-{run_uuid}-{subject_label}-ses-{session_label}-func.err',
                     subject=subject_label,
                     session=session_label,
                 )
