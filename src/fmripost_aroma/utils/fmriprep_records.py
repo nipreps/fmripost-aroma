@@ -160,7 +160,7 @@ def fieldmap_estimator_methods(
         ignore_fieldmaps='fieldmaps' in ignore,
         use_syn=agreed_setting(fmriprep_configs, 'workflow', 'use_syn_sdc', False) or False,
         force_syn='syn-sdc' in force,
-        filters=filters.get('fmap'),
+        filters=_unserialize_queries(filters.get('fmap')),
     )
     clear_registry()
 
@@ -178,6 +178,20 @@ def fieldmap_estimator_methods(
         )
 
     return {fmap_id: matches[0].method} if matches else {}
+
+
+def _unserialize_queries(filters: Mapping | None) -> dict | None:
+    """Restore the PyBIDS ``Query`` values fMRIPrep wrote to ``fmriprep.toml`` as strings.
+
+    fMRIPrep does the same when it loads its configuration, before it passes the filters
+    to sdcflows; without it, ``'<Query.NONE: 1>'`` would be matched as a label.
+    """
+    from fmripost_aroma.config import _unserialize_query
+
+    if filters is None:
+        return None
+
+    return {entity: _unserialize_query(value) for entity, value in filters.items()}
 
 
 def group_sessions(
