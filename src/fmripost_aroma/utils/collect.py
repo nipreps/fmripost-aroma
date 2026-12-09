@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from collections.abc import Iterable, Sequence
 from functools import cache
 from pathlib import Path
@@ -185,6 +186,71 @@ def run_entities(bold_file: str | Path, filters: dict | None = None) -> dict:
         raise ValueError(f'Cannot determine the subject of {bold_file}')
 
     return entities
+
+
+def drop_echo(bold_file: str | Path) -> str:
+    """Return ``bold_file`` without its ``echo`` entity.
+
+    fMRIPrep combines the echoes of a multi-echo run into one series, whose
+    derivatives carry no ``echo`` entity. This name stands for the combined run.
+
+    Examples
+    --------
+    >>> drop_echo('sub-01/func/sub-01_task-rest_echo-2_part-mag_bold.nii.gz')
+    'sub-01/func/sub-01_task-rest_part-mag_bold.nii.gz'
+    >>> drop_echo('sub-01/func/sub-01_task-rest_bold.nii.gz')
+    'sub-01/func/sub-01_task-rest_bold.nii.gz'
+
+    """
+    path = Path(bold_file)
+    return str(path.with_name(re.sub(r'_echo-[a-zA-Z0-9]+(?=_)', '', path.name)))
+
+
+def first_echoes(bold_files: Iterable[str]) -> list[str]:
+    """Keep one raw BOLD file per run: the first echo of each multi-echo run.
+
+    fMRIPrep processes the echoes of a run together, and takes the first echo
+    for its BOLD reference and non-steady-state detection.
+
+    Examples
+    --------
+    >>> first_echoes([
+    ...     'sub-01_task-me_echo-2_bold.nii.gz',
+    ...     'sub-01_task-me_echo-1_bold.nii.gz',
+    ...     'sub-01_task-rest_bold.nii.gz',
+    ... ])
+    ['sub-01_task-me_echo-1_bold.nii.gz', 'sub-01_task-rest_bold.nii.gz']
+
+    """
+    first: dict[str, tuple[int, str]] = {}
+    for bold_file in bold_files:
+        run = drop_echo(bold_file)
+        echo = int(parse_file_entities(str(bold_file)).get('echo') or 0)
+        if run not in first or echo < first[run][0]:
+            first[run] = (echo, bold_file)
+
+    return [bold_file for _, bold_file in first.values()]
+
+
+def run_echoes(bold_file: str | Path) -> list[str]:
+    """List the raw files of every echo of ``bold_file``'s run.
+
+    A single-echo run (with or without an ``echo`` entity) lists only ``bold_file``.
+
+    Examples
+    --------
+    >>> run_echoes('/nonexistent/sub-01_task-rest_bold.nii.gz')
+    ['/nonexistent/sub-01_task-rest_bold.nii.gz']
+
+    """
+    path = Path(bold_file)
+    if parse_file_entities(str(path)).get('echo') is None:
+        return [str(path)]
+
+    pattern = re.sub(r'_echo-[a-zA-Z0-9]+(?=_)', '_echo-*', path.name)
+    run = drop_echo(path)
+    echoes = {str(sibling) for sibling in path.parent.glob(pattern) if drop_echo(sibling) == run}
+    return sorted(echoes | {str(path)})
 
 
 def collect_runs(

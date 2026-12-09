@@ -368,3 +368,40 @@ def test_collect_bold_files_task_id(tmp_path, raw, task_id, bids_filters, expect
 
     tasks = sorted(parse_file_entities(bold_file)['task'] for bold_file in bold_files)
     assert tasks == expected
+
+
+@pytest.mark.parametrize('bids_filters', [None, {'task': 'me'}])
+def test_collect_bold_files_multi_echo(tmp_path, bids_filters):
+    """In raw+derivatives mode, a multi-echo run is collected once, by its first echo."""
+    import json
+
+    from bids.layout import BIDSLayout
+    from niworkflows.utils.testing import generate_bids_skeleton
+
+    from fmripost_aroma.utils.docs import mock_config as aroma_mock_config
+    from fmripost_aroma.workflows.base import collect_bold_files
+
+    root = tmp_path / 'data'
+    func = [{'task': 'rest', 'suffix': 'bold'}]
+    # Echoes listed out of order, and a magnitude/phase pair for each
+    for echo in (3, 1, 2):
+        func += [
+            {'task': 'me', 'echo': echo, 'part': part, 'suffix': 'bold'}
+            for part in ('mag', 'phase')
+        ]
+
+    generate_bids_skeleton(str(root), json.loads(json.dumps({'01': {'func': func}})))
+
+    with aroma_mock_config():
+        config.execution.bids_dir = root
+        config.execution.layout = BIDSLayout(root, validate=False)
+        config.execution.derivatives = {'fmriprep': tmp_path / 'fmriprep'}
+        config.execution.task_id = None
+        config.execution.bids_filters = bids_filters
+        bold_files = collect_bold_files('01')
+
+    expected = ['sub-01_task-me_echo-1_part-mag_bold.nii.gz']
+    if bids_filters is None:
+        expected.append('sub-01_task-rest_bold.nii.gz')
+
+    assert sorted(Path(bold_file).name for bold_file in bold_files) == expected

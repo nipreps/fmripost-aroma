@@ -445,3 +445,54 @@ def test_collect_run_entities_do_not_leak(tmp_path):
         for path in files:
             assert _names(path).startswith(f'{prefix}_'), path
             assert ('acq-mb' in _names(path)) == ('acq-mb' in prefix), path
+
+
+def test_collect_run_multi_echo(tmp_path):
+    """The first echo of a raw multi-echo run collects fMRIPrep's combined outputs.
+
+    fMRIPrep's derivatives of a multi-echo run have no ``echo`` entity, except the
+    per-echo series it writes with ``--me-output-echos``, which must not be collected.
+    """
+    stc = {'SliceTimingCorrected': True, 'StartTime': 0.5}
+    func = [
+        *FUNC_MINIMAL,
+        *FUNC_FULL_EXTRA,
+        # The combined series in the space of the BOLD reference (--output-spaces func)
+        {**RUN, 'desc': 'preproc', 'suffix': 'bold', 'metadata': stc},
+        {**RUN, 'suffix': 'T2starmap'},
+    ]
+    for echo in (1, 2, 3):
+        func.append({**RUN, 'echo': echo, 'desc': 'preproc', 'suffix': 'bold', 'metadata': stc})
+
+    root = _make(tmp_path, 'me', {'01': {'anat': ANAT, 'func': func}})
+
+    inputs = collect_run(
+        'sub-01/func/sub-01_task-rest_run-1_echo-1_bold.nii.gz',
+        fmriprep_dirs=[root],
+        references=[('func', {}), ('MNI152NLin2009cAsym', {})],
+    )
+
+    assert inputs.entities['run'] == 1
+    assert 'echo' not in inputs.entities
+    assert _names(inputs.preproc) == {
+        'MNI152NLin6Asym:res-2': {
+            'bold': BOLD_MNI6,
+            'mask': 'sub-01_task-rest_run-1_space-MNI152NLin6Asym_res-2_desc-brain_mask.nii.gz',
+        },
+        'MNI152NLin2009cAsym': {
+            'bold': 'sub-01_task-rest_run-1_space-MNI152NLin2009cAsym_desc-preproc_bold.nii.gz',
+            'mask': 'sub-01_task-rest_run-1_space-MNI152NLin2009cAsym_desc-brain_mask.nii.gz',
+        },
+        'func': {
+            'bold': 'sub-01_task-rest_run-1_desc-preproc_bold.nii.gz',
+            'mask': 'sub-01_task-rest_run-1_desc-brain_mask.nii.gz',
+        },
+    }
+    assert sorted(_names(inputs.preproc_sidecars)) == [
+        'sub-01_task-rest_run-1_desc-preproc_bold.json',
+        'sub-01_task-rest_run-1_space-MNI152NLin2009cAsym_desc-preproc_bold.json',
+        'sub-01_task-rest_run-1_space-MNI152NLin6Asym_res-2_desc-preproc_bold.json',
+    ]
+    assert _names(inputs.confounds) == 'sub-01_task-rest_run-1_desc-confounds_timeseries.tsv'
+    assert inputs.hmc is not None
+    assert inputs.coreg_chain is not None
