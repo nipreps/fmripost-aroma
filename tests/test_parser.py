@@ -133,8 +133,12 @@ def test_explicit_dests(tmp_path):
     assert parser.get_default('work_dir') is not None
 
 
-def _config_parse(tmp_path, *args):
-    """Run ``parse_args`` on a minimal BIDS dataset with a config file."""
+def _config_parse(tmp_path, *args, execution='', namespace=None, wrap=list):
+    """Run ``parse_args`` on a minimal BIDS dataset with a config file.
+
+    ``execution`` adds TOML lines to the file's execution section, and ``wrap``
+    converts the argument list before it is passed (e.g., to a one-shot iterator).
+    """
     import json
 
     from fmripost_aroma.cli.parser import parse_args
@@ -149,20 +153,24 @@ def _config_parse(tmp_path, *args):
         '[execution]\n'
         f'work_dir = "{(tmp_path / "file_work").as_posix()}"\n'
         'log_level = 20\n'
+        f'{execution}'
         '[workflow]\n'
         'melodic_dim = 15\n'
         'err_on_warn = true\n'
     )
     parse_args(
-        [
-            str(bids_dir),
-            str(tmp_path / 'out'),
-            'participant',
-            '--notrack',
-            '--config-file',
-            str(config_file),
-            *args,
-        ],
+        wrap(
+            [
+                str(bids_dir),
+                str(tmp_path / 'out'),
+                'participant',
+                '--notrack',
+                '--config-file',
+                str(config_file),
+                *args,
+            ],
+        ),
+        namespace,
     )
 
 
@@ -192,3 +200,43 @@ def test_config_file_cli_overrides(tmp_path, restore_config):
     assert config.workflow.err_on_warn is True
     assert config.execution.work_dir == tmp_path / 'cli_work'
     assert config.execution.log_level == 15
+
+
+FILE_RUN_UUID = '20200101-000000_00000000-0000-0000-0000-000000000000'
+
+
+@pytest.mark.parametrize(
+    ('execution', 'args', 'reuses_uuid'),
+    [
+        # Reports-only set in the file reuses the file's run UUID
+        (f'run_uuid = "{FILE_RUN_UUID}"\nreports_only = true\n', (), True),
+        # Reports-only set on the command line does too
+        (f'run_uuid = "{FILE_RUN_UUID}"\n', ('--reports-only',), True),
+        # A full run gets a new run UUID
+        (f'run_uuid = "{FILE_RUN_UUID}"\n', (), False),
+    ],
+)
+def test_config_file_run_uuid(tmp_path, restore_config, execution, args, reuses_uuid):
+    config = restore_config
+    new_run_uuid = config.execution.run_uuid
+    _config_parse(tmp_path, *args, execution=execution)
+    assert config.execution.reports_only is reuses_uuid
+    assert config.execution.run_uuid == (FILE_RUN_UUID if reuses_uuid else new_run_uuid)
+
+
+def test_config_file_namespace_overrides(tmp_path, restore_config):
+    """Values preset on the namespace passed to ``parse_args`` override the file."""
+    from argparse import Namespace
+
+    config = restore_config
+    _config_parse(tmp_path, namespace=Namespace(melodic_dim=20))
+    assert config.workflow.melodic_dim == 20
+    assert config.workflow.err_on_warn is True
+
+
+def test_config_file_iterator_args(tmp_path, restore_config):
+    """A one-shot iterator of arguments works with a config file."""
+    config = restore_config
+    _config_parse(tmp_path, '--melodic-dimensionality', '20', wrap=iter)
+    assert config.workflow.melodic_dim == 20
+    assert config.workflow.err_on_warn is True
