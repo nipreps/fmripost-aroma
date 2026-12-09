@@ -390,9 +390,13 @@ def select_fmriprep_configs(
     of the newest fMRIPrep run are kept (see :func:`newest_fmriprep_configs`).
 
     With ``entities``, configurations whose ``execution.task_id`` or BOLD
-    ``execution.bids_filters`` exclude the run are dropped too. Filters that cannot be
-    evaluated here (PyBIDS ``Query`` values, or entities that do not identify a run)
-    never drop a configuration.
+    ``execution.bids_filters`` exclude the run are dropped too; serialized PyBIDS
+    ``Query`` values are evaluated against the run's entities. Filters on entities that
+    do not identify a run are ignored. A configuration whose filters cannot be evaluated
+    (e.g., a regular expression) may have processed the run, so it is not dropped, but
+    it never replaces a configuration that did: it is kept alongside the newest such
+    configuration unless it is older than it, and settings that then disagree raise
+    an error (see :func:`agreed_setting`) instead of being guessed.
 
     Parameters
     ----------
@@ -444,11 +448,30 @@ def select_fmriprep_configs(
     selected = {
         label: config
         for label, config in configs.items()
-        if _config_processed_bold(config)
-        and _config_matches(config, subject, session)
-        and (entities is None or _config_covers_run(config, entities))
+        if _config_processed_bold(config) and _config_matches(config, subject, session)
     }
-    return newest_fmriprep_configs(selected)
+    if entities is None:
+        return newest_fmriprep_configs(selected)
+
+    coverage = {label: _config_covers_run(config, entities) for label, config in selected.items()}
+    covering = {label: selected[label] for label, covers in coverage.items() if covers}
+    kept = newest_fmriprep_configs(covering)
+    uncertain = [label for label, covers in coverage.items() if covers is None]
+    if not uncertain:
+        return kept
+
+    # A configuration whose filters cannot be evaluated may or may not have processed
+    # the run. It cannot replace configurations that did, so it is only kept alongside
+    # them, and only if it is not older than them (the newer run overwrote its outputs).
+    # Settings that then disagree raise in agreed_setting rather than being guessed.
+    kept_starts = [_run_start(label, config) for label, config in kept.items()]
+    newest = None if not kept or None in kept_starts else max(kept_starts)
+    for label in uncertain:
+        start = _run_start(label, selected[label])
+        if newest is None or start is None or start >= newest:
+            kept[label] = selected[label]
+
+    return kept
 
 
 def _config_processed_bold(config: Mapping) -> bool:
@@ -525,26 +548,75 @@ def newest_fmriprep_configs(configs: Mapping[str, Mapping]) -> dict[str, Mapping
     return kept
 
 
-def _config_covers_run(config: Mapping, entities: Mapping) -> bool:
-    """Whether fMRIPrep's run filters may have selected the run with ``entities``."""
+def _config_covers_run(config: Mapping, entities: Mapping) -> bool | None:
+    """Whether fMRIPrep's run filters selected the run with ``entities``.
+
+    Labels are compared with the run's entities. PyBIDS queries, which fMRIPrep writes
+    to ``fmriprep.toml`` as their ``repr`` (``'<Query.NONE: 1>'``; ``Query.ANY`` is an
+    alias of ``Query.REQUIRED``), are evaluated: ``NONE`` selects runs without the
+    entity, ``REQUIRED`` runs with it, and ``OPTIONAL`` every run. A list selects a run
+    if any of its values does.
+
+    Returns
+    -------
+    covers
+        ``True`` if the filters selected the run, ``False`` if they did not, and ``None``
+        if that cannot be told because a filter that would decide it has a value that
+        cannot be evaluated (e.g., a regular expression or an unknown query).
+        Unevaluable values never exclude a run: :func:`select_fmriprep_configs` keeps
+        such configurations, without letting them replace one that covered the run.
+    """
     execution = config.get('execution', {})
     task_id = execution.get('task_id')
     if task_id and not _same_label(task_id, entities.get('task')):
         return False
 
+    covers = True
     bold_filters = (execution.get('bids_filters') or {}).get('bold') or {}
     for entity, value in bold_filters.items():
         if entity not in RUN_ENTITIES or entity == 'subject':
             continue
 
         values = value if isinstance(value, list) else [value]
-        if any(not isinstance(val, str | int) or 'Query' in str(val) for val in values):
+        matches = [_filter_matches(val, entities.get(entity)) for val in values]
+        if True in matches:
             continue
 
-        if not any(_same_label(val, entities.get(entity)) for val in values):
-            return False
+        if None in matches:
+            covers = None
+            continue
 
-    return True
+        return False
+
+    return covers
+
+
+_QUERY = re.compile(r'<Query\.([A-Z_]+): -?\d+>')
+
+
+def _filter_matches(filter_value, label) -> bool | None:
+    """Whether one BIDS filter value selects an entity label (``None`` if absent).
+
+    Returns ``None`` if the value cannot be evaluated.
+    """
+    if isinstance(filter_value, bool) or not isinstance(filter_value, str | int):
+        return None
+
+    if isinstance(filter_value, str) and 'Query' in filter_value:
+        match = _QUERY.fullmatch(filter_value)
+        query = match.group(1) if match else None
+        if query == 'NONE':
+            return label is None
+
+        if query in ('REQUIRED', 'ANY'):
+            return label is not None
+
+        if query == 'OPTIONAL':
+            return True
+
+        return None
+
+    return _same_label(filter_value, label)
 
 
 def _same_label(filter_value, label) -> bool:
