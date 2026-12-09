@@ -330,10 +330,16 @@ def build_single_run_wf(
     monkeypatch,
     *,
     cifti_output=None,
+    output_spaces=(('MNI152NLin6Asym', {'res': '2'}), ('T1w', {})),
+    force_resample=False,
     echoes=None,
     **run_inputs,
 ):
     """Build a single-run workflow from mock inputs, with a stand-in for the confounds.
+
+    fMRIPrep's series exist in ``MNI152NLin6Asym:res-2`` and ``T1w``; other output
+    spaces (or every space, with ``force_resample``) are generated from the raw BOLD.
+    ``run_inputs`` override the mock :class:`RunInputs` fields.
 
     With ``echoes``, the raw run is multi-echo, and the workflow is built from its first
     echo.
@@ -367,12 +373,14 @@ def build_single_run_wf(
 
     raw_bold = tmp_path / raw_names[0]
     inputs = RunInputs(
-        bold_file=str(raw_bold),
-        entities={'subject': '01', 'task': 'rest'},
-        hmc=xfm,
-        boldrefs={'hmc': boldref},
-        preproc={'MNI152NLin6Asym:res-2': series['mni6'], 'T1w': series['t1w']},
-        **run_inputs,
+        **{
+            'bold_file': str(raw_bold),
+            'entities': {'subject': '01', 'task': 'rest'},
+            'hmc': xfm,
+            'boldrefs': {'hmc': boldref},
+            'preproc': {'MNI152NLin6Asym:res-2': series['mni6'], 'T1w': series['t1w']},
+            **run_inputs,
+        },
     )
     monkeypatch.setattr(collect, 'collect_run', lambda *args, **kwargs: inputs)
     monkeypatch.setattr(records, 'detect_dummy_scans', lambda bold_file: 2)
@@ -384,13 +392,12 @@ def build_single_run_wf(
         config.execution.bids_filters = None
         config.workflow.denoise_method = ['nonaggr']
         config.workflow.dummy_scans = None
-        config.workflow.force_resample = False
+        config.workflow.force_resample = force_resample
         config.workflow.melodic_dim = -200
         config.workflow.err_on_warn = False
+        config.nipype.omp_nthreads = 1
         config.seeds.init()
-        spaces = SpatialReferences(
-            [Reference('MNI152NLin6Asym', {'res': '2'}), Reference('T1w')],
-        )
+        spaces = SpatialReferences([Reference(space, spec) for space, spec in output_spaces])
         spaces.checkpoint()
         config.workflow.spaces = spaces
         monkeypatch.setattr(
