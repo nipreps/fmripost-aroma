@@ -167,14 +167,19 @@ def before_send(event, hints):
         if re.match(r'Node .+ failed to run on host .+', msg):
             return None
 
-    if 'breadcrumbs' in event and isinstance(event['breadcrumbs'], list):
+    # sentry-sdk passes breadcrumbs as {'values': [...]}; a bare list is accepted too
+    breadcrumbs = event.get('breadcrumbs')
+    if isinstance(breadcrumbs, dict):
+        breadcrumbs = breadcrumbs.get('values')
+
+    if isinstance(breadcrumbs, list):
         fingerprints_to_propagate = [
             'no-disk-space',
             'memory-error',
             'permission-denied',
             'keyboard-interrupt',
         ]
-        for bc in event['breadcrumbs']:
+        for bc in breadcrumbs:
             msg = bc.get('message', 'empty-msg')
             if msg in fingerprints_to_propagate:
                 event['fingerprint'] = [msg]

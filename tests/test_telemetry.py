@@ -171,6 +171,19 @@ def test_before_send():
     assert telemetry.before_send(event, None)['fingerprint'] == ['no-disk-space']
 
 
+def test_before_send_sentry_breadcrumbs():
+    """before_send reads breadcrumbs in the ``{'values': [...]}`` form that sentry-sdk uses."""
+    event = {
+        'breadcrumbs': {
+            'values': [
+                {'message': 'fMRIPost-AROMA started', 'level': 'info'},
+                {'message': 'memory-error', 'level': 'fatal'},
+            ],
+        },
+    }
+    assert telemetry.before_send(event, None)['fingerprint'] == ['memory-error']
+
+
 def _failing_build_workflow(config_file, retval):
     """Stand-in for build_workflow that fails, so main() exits right after telemetry setup."""
     retval['return_code'] = 1

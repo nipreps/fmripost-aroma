@@ -102,13 +102,16 @@ def init_ica_aroma_wf(
             :graph2use: orig
             :simple_form: yes
 
-            from fmripost_aroma.workflows.bold.confounds import init_ica_aroma_wf
+            from fmripost_aroma.utils.docs import mock_config
+            from fmripost_aroma.workflows.aroma import init_ica_aroma_wf
 
-            wf = init_ica_aroma_wf(
-                bold_file="fake.nii.gz",
-                metadata={"RepetitionTime": 1.0},
-                susan_fwhm=6.0,
-            )
+            with mock_config():
+                wf = init_ica_aroma_wf(
+                    bold_file='sub-01_task-rest_bold.nii.gz',
+                    metadata={'RepetitionTime': 1.0},
+                    mem_gb={'resampled': 1.0},
+                    susan_fwhm=6.0,
+                )
 
     Parameters
     ----------
