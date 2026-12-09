@@ -97,7 +97,11 @@ def test_bids_filter_file_invalid(tmp_path, content):
 
 @pytest.fixture
 def restore_config():
-    """Restore the global config sections that ``parse_args`` modifies."""
+    """Restore the global config sections that ``parse_args`` modifies.
+
+    Settings that ``parse_args`` checks against the input dataset start from their
+    defaults, since earlier tests (e.g., ``mock_config``) may leave others behind.
+    """
     from fmripost_aroma import config
 
     sections = (config.execution, config.workflow, config.nipype, config.seeds)
@@ -105,6 +109,18 @@ def restore_config():
         section: {k: v for k, v in vars(section).items() if not k.startswith('__')}
         for section in sections
     }
+    for name, value in (
+        ('participant_label', None),
+        ('task_id', None),
+        ('bids_filters', None),
+        ('derivatives', {}),
+        ('bids_database_dir', None),
+        ('layout', None),
+        ('_layout', None),
+        ('reports_only', False),
+    ):
+        setattr(config.execution, name, value)
+
     yield config
     for section, attrs in saved.items():
         for name in set(vars(section)) - set(attrs):
