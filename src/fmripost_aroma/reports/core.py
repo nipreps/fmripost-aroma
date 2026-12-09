@@ -37,28 +37,37 @@ def run_reports(
     errorname='report.err',
     **entities,
 ):
-    """Run the reports."""
-    robj = Report(
-        output_dir,
-        run_uuid,
-        bootstrap_file=bootstrap_file,
-        out_filename=out_filename,
-        reportlets_dir=reportlets_dir,
-        plugins=None,
-        plugin_meta=None,
-        metadata=None,
-        **entities,
-    )
+    """Run the reports.
 
-    # Count nbr of subject for which report generation failed
+    Returns the subject label if report generation failed, and None otherwise.
+    The traceback of a failure is written to ``<output_dir>/logs/<errorname>``.
+    """
     try:
+        robj = Report(
+            output_dir,
+            run_uuid,
+            bootstrap_file=bootstrap_file,
+            out_filename=out_filename,
+            reportlets_dir=reportlets_dir,
+            plugins=None,
+            plugin_meta=None,
+            metadata=None,
+            **entities,
+        )
         robj.generate_report()
-    except:  # noqa: E722
-        import sys
+    except Exception:  # noqa: BLE001
         import traceback
 
-        # Store the list of subjects for which report generation failed
-        traceback.print_exception(*sys.exc_info(), file=str(Path(output_dir) / 'logs' / errorname))
+        log_dir = Path(output_dir) / 'logs'
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with open(log_dir / errorname, 'w') as fobj:
+            traceback.print_exc(file=fobj)
+
+        config.loggers.cli.error(
+            'Report generation failed for subject %s; see %s.',
+            subject_label,
+            log_dir / errorname,
+        )
         return subject_label
 
     return None
@@ -86,25 +95,27 @@ def generate_reports(
         # on the total number of sessions, because I want the final derivatives
         # folder to be the same whether sessions were run one at a time or all-together.
         n_ses = len(config.execution.layout.get_sessions(subject=subject_label))
+        subject_id = subject_label.removeprefix('sub-')
 
         if bootstrap_file is not None:
             # If a config file is precised, we do not override it
+            subject_bootstrap = bootstrap_file
             html_report = 'report.html'
         elif n_ses <= config.execution.aggr_ses_reports:
             # If there are only a few session for this subject,
             # we aggregate them in a single visual report.
-            bootstrap_file = data.load('reports-spec.yml')
+            subject_bootstrap = data.load('reports-spec.yml')
             html_report = 'report.html'
         else:
             # Beyond a threshold, we separate the anatomical report from the functional.
-            bootstrap_file = data.load('reports-spec-anat.yml')
-            html_report = f'sub-{subject_label.lstrip("sub-")}_anat.html'
+            subject_bootstrap = data.load('reports-spec-anat.yml')
+            html_report = f'sub-{subject_id}_anat.html'
 
         report_error = run_reports(
             output_dir,
             subject_label,
             run_uuid,
-            bootstrap_file=bootstrap_file,
+            bootstrap_file=subject_bootstrap,
             out_filename=html_report,
             reportlets_dir=reportlets_dir,
             errorname=f'report-{run_uuid}-{subject_label}.err',
@@ -117,27 +128,28 @@ def generate_reports(
         if n_ses > config.execution.aggr_ses_reports:
             # Beyond a certain number of sessions per subject,
             # we separate the functional reports per session
-            if session_list is None:
+            subject_sessions = session_list
+            if subject_sessions is None:
                 filters = config.execution.bids_filters or {}
-                session_list = config.execution.layout.get_sessions(
-                    subject=subject_label, **filters
+                subject_sessions = config.execution.layout.get_sessions(
+                    subject=subject_label,
+                    **filters,
                 )
 
             # Drop ses- prefixes
-            session_list = [ses[4:] if ses.startswith('ses-') else ses for ses in session_list]
+            subject_sessions = [ses.removeprefix('ses-') for ses in subject_sessions]
 
-            for session_label in session_list:
-                bootstrap_file = data.load('reports-spec-func.yml')
-                html_report = f'sub-{subject_label.lstrip("sub-")}_ses-{session_label}_func.html'
+            for session_label in subject_sessions:
+                html_report = f'sub-{subject_id}_ses-{session_label}_func.html'
 
                 report_error = run_reports(
                     output_dir,
                     subject_label,
                     run_uuid,
-                    bootstrap_file=bootstrap_file,
+                    bootstrap_file=data.load('reports-spec-func.yml'),
                     out_filename=html_report,
                     reportlets_dir=reportlets_dir,
-                    errorname=f'report-{run_uuid}-{subject_label}-func.err',
+                    errorname=f'report-{run_uuid}-{subject_label}-ses-{session_label}-func.err',
                     subject=subject_label,
                     session=session_label,
                 )
