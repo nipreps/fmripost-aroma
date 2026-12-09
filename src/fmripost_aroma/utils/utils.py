@@ -84,7 +84,7 @@ def classification(features_df: pd.DataFrame):
                 'HFC': f'The HFC value is higher than {THR_HFC}',
                 'hyperplane': (
                     'After the max_RP_corr and edge_fract values are projected '
-                    'to a hyperplane, the projected point is less than zero.'
+                    'to a hyperplane, the projected point is greater than zero.'
                 ),
             },
         },

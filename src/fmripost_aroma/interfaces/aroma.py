@@ -49,12 +49,15 @@ class AROMAClassifier(SimpleInterface):
         TR = self.inputs.TR
         motion_params = utils.load_motpars(self.inputs.motpars, source='fmriprep')
         motion_params = motion_params[self.inputs.skip_vols :, :]
-        mixing = np.loadtxt(self.inputs.mixing)  # T x C
-        component_maps = nb.load(self.inputs.component_maps)  # X x Y x Z x C
-        if mixing.shape[1] != component_maps.shape[3]:
+        # T x C; a one-component mixing matrix is still 2D
+        mixing = np.loadtxt(self.inputs.mixing, ndmin=2)
+        # X x Y x Z x C; a single component may be stored as a 3D image
+        component_maps = nb.load(self.inputs.component_maps)
+        n_maps = component_maps.shape[3] if component_maps.ndim == 4 else 1
+        if mixing.shape[1] != n_maps:
             raise ValueError(
                 f'Number of columns in mixing matrix ({mixing.shape[1]}) does not match '
-                f'fourth dimension of component maps file ({component_maps.shape[3]}).'
+                f'number of components in component maps file ({n_maps}).'
             )
 
         if mixing.shape[0] != motion_params.shape[0]:
