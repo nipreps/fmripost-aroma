@@ -591,21 +591,61 @@ discourage its usage.""",
     return parser
 
 
+def _explicit_dests(parser, args=None, namespace=None):
+    """Return the destinations of the options given explicitly on the command line.
+
+    The arguments are parsed a second time with every default suppressed, so only
+    options (and positional arguments) that were actually passed, or preset on
+    ``namespace``, end up in the namespace. The parser's defaults are restored afterwards.
+    """
+    from argparse import SUPPRESS
+
+    defaults = {action: action.default for action in parser._actions}
+    try:
+        for action in defaults:
+            action.default = SUPPRESS
+
+        explicit = parser.parse_args(args, namespace)
+    finally:
+        for action, default in defaults.items():
+            action.default = default
+
+    return set(vars(explicit))
+
+
 def parse_args(args=None, namespace=None):
     """Parse args and run further checks on the command line."""
 
     import logging
+    from copy import copy
+
+    # Arguments are parsed twice with --config-file, so neither may be used up by the first parse
+    if args is not None:
+        args = list(args)
+
+    explicit_namespace = copy(namespace)
 
     parser = _build_parser()
     opts = parser.parse_args(args, namespace)
+    settings = vars(opts)
 
     if opts.config_file:
-        skip = {} if opts.reports_only else {'execution': ('run_uuid',)}
-        config.load(opts.config_file, skip=skip, init=False)
+        new_run_uuid = config.execution.run_uuid
+        config.load(opts.config_file, init=False)
         config.loggers.cli.info(f'Loaded previous configuration file {opts.config_file}')
 
-    config.execution.log_level = int(max(25 - 5 * opts.verbose_count, logging.DEBUG))
-    config.from_dict(vars(opts), init=['nipype'])
+        # Only options given on the command line override the file, not argparse defaults
+        explicit = _explicit_dests(parser, args, explicit_namespace)
+        settings = {k: v for k, v in settings.items() if k in explicit}
+
+        # Reports-only runs (set on the command line or in the file) reuse the file's run UUID
+        if not settings.get('reports_only', config.execution.reports_only):
+            config.execution.run_uuid = new_run_uuid
+
+    if not opts.config_file or 'verbose_count' in settings:
+        config.execution.log_level = int(max(25 - 5 * opts.verbose_count, logging.DEBUG))
+
+    config.from_dict(settings, init=['nipype'])
 
     if not config.execution.notrack:
         import importlib.util
@@ -686,7 +726,11 @@ def parse_args(args=None, namespace=None):
         build_log.info(
             'Making sure the input data is BIDS compliant (warnings can be ignored in most cases).'
         )
-        validate_input_dir(config.environment.exec_env, opts.bids_dir, opts.participant_label)
+        validate_input_dir(
+            config.environment.exec_env,
+            bids_dir,
+            config.execution.participant_label,
+        )
 
     # Setup directories
     config.execution.log_dir = config.execution.output_dir / 'logs'
