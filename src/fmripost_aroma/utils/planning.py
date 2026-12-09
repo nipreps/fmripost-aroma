@@ -5,6 +5,7 @@ metadata, and does no I/O. Finding and loading the inputs is the caller's job.
 
 .. autofunction:: plan_run
 .. autofunction:: select_fmriprep_configs
+.. autofunction:: newest_fmriprep_configs
 .. autofunction:: resolve_stc
 .. autofunction:: resolve_dummy_scans
 .. autofunction:: resolve_jacobian
@@ -24,6 +25,7 @@ import math
 import re
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import PurePosixPath
 from typing import Literal
 
 from fmripost_aroma.utils.collect import (
@@ -382,6 +384,11 @@ def select_fmriprep_configs(
     Configurations without ``processing_groups`` (older fMRIPrep) match on
     ``execution.participant_label`` and ``execution.session_label`` instead.
 
+    Configurations of runs that processed no BOLD data (``workflow.anat_only`` or
+    ``execution.boilerplate_only``) are dropped: their functional settings, such as
+    ``workflow.dummy_scans``, were never applied. Of the configurations left, only those
+    of the newest fMRIPrep run are kept (see :func:`newest_fmriprep_configs`).
+
     With ``entities``, configurations whose ``execution.task_id`` or BOLD
     ``execution.bids_filters`` exclude the run are dropped too. Filters that cannot be
     evaluated here (PyBIDS ``Query`` values, or entities that do not identify a run)
@@ -425,14 +432,97 @@ def select_fmriprep_configs(
     ['run1']
     >>> sorted(select_fmriprep_configs(configs, '01', None, entities={'task': 'rest', 'run': 2}))
     ['rest']
+    >>> execution = {'processing_groups': ['sub-01']}
+    >>> configs = {
+    ...     'anat': {'execution': execution, 'workflow': {'anat_only': True}},
+    ...     'func': {'execution': execution, 'workflow': {'anat_only': False}},
+    ... }
+    >>> sorted(select_fmriprep_configs(configs, '01', None))
+    ['func']
 
     """
-    return {
+    selected = {
         label: config
         for label, config in configs.items()
-        if _config_matches(config, subject, session)
+        if _config_processed_bold(config)
+        and _config_matches(config, subject, session)
         and (entities is None or _config_covers_run(config, entities))
     }
+    return newest_fmriprep_configs(selected)
+
+
+def _config_processed_bold(config: Mapping) -> bool:
+    """Whether the fMRIPrep run of a configuration may have processed BOLD data."""
+    if config.get('workflow', {}).get('anat_only'):
+        return False
+
+    return not config.get('execution', {}).get('boilerplate_only')
+
+
+_RUN_UUID_TIME = re.compile(r'(\d{8}-\d{6})_')
+
+
+def _run_start(label: str, config: Mapping) -> str | None:
+    """Return the start time (``YYYYMMDD-HHMMSS``) of the fMRIPrep run of a configuration.
+
+    Read from ``execution.run_uuid``, or else from the name of the ``log/<run_uuid>``
+    folder the configuration is in.
+    """
+    candidates = (
+        str(config.get('execution', {}).get('run_uuid') or ''),
+        PurePosixPath(label.replace('\\', '/')).parent.name,
+    )
+    for candidate in candidates:
+        if match := _RUN_UUID_TIME.match(candidate):
+            return match.group(1)
+
+    return None
+
+
+def newest_fmriprep_configs(configs: Mapping[str, Mapping]) -> dict[str, Mapping]:
+    """Keep the configurations of the newest fMRIPrep run, when fMRIPrep re-ran a run.
+
+    A re-run overwrites the outputs of earlier runs, so the newest configuration
+    describes the outputs on disk. Runs are ordered by the start time fMRIPrep puts in
+    ``execution.run_uuid`` (``YYYYMMDD-HHMMSS_<uuid>``, also the name of the ``log``
+    folder). If any configuration has no such time, all are kept.
+
+    A warning lists older configurations whose ``workflow`` settings differ from the
+    newest one, because they are ignored.
+
+    Examples
+    --------
+    >>> configs = {
+    ...     'old': {'execution': {'run_uuid': '20250101-120000_a'}, 'workflow': {'x': 1}},
+    ...     'new': {'execution': {'run_uuid': '20260101-120000_b'}, 'workflow': {'x': 1}},
+    ... }
+    >>> sorted(newest_fmriprep_configs(configs))
+    ['new']
+    >>> sorted(newest_fmriprep_configs({**configs, 'unknown': {}}))
+    ['new', 'old', 'unknown']
+
+    """
+    starts = {label: _run_start(label, config) for label, config in configs.items()}
+    if len(configs) < 2 or None in starts.values():
+        return dict(configs)
+
+    newest = max(starts.values())
+    kept = {label: config for label, config in configs.items() if starts[label] == newest}
+    workflows = [config.get('workflow', {}) for config in kept.values()]
+    differing = [
+        label
+        for label, config in configs.items()
+        if label not in kept and config.get('workflow', {}) not in workflows
+    ]
+    if differing:
+        warnings.warn(
+            'fMRIPrep processed this run more than once with different settings. Using the '
+            f'newest configuration ({", ".join(kept)}) and ignoring older ones: '
+            f'{", ".join(differing)}.',
+            stacklevel=2,
+        )
+
+    return kept
 
 
 def _config_covers_run(config: Mapping, entities: Mapping) -> bool:
