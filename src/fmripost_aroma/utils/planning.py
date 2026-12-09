@@ -390,7 +390,8 @@ def select_fmriprep_configs(
     of the newest fMRIPrep run are kept (see :func:`newest_fmriprep_configs`).
 
     With ``entities``, configurations whose ``execution.task_id`` or BOLD
-    ``execution.bids_filters`` exclude the run are dropped too; serialized PyBIDS
+    ``execution.bids_filters`` exclude the run are dropped too (``task_id`` replaces the
+    filters' ``task``, as in fMRIPrep); serialized PyBIDS
     ``Query`` values are evaluated against the run's entities. Filters on entities that
     do not identify a run are ignored. A configuration whose filters cannot be evaluated
     (e.g., a regular expression) may have processed the run, so it is not dropped, but
@@ -551,11 +552,13 @@ def newest_fmriprep_configs(configs: Mapping[str, Mapping]) -> dict[str, Mapping
 def _config_covers_run(config: Mapping, entities: Mapping) -> bool | None:
     """Whether fMRIPrep's run filters selected the run with ``entities``.
 
-    Labels are compared with the run's entities. PyBIDS queries, which fMRIPrep writes
-    to ``fmriprep.toml`` as their ``repr`` (``'<Query.NONE: 1>'``; ``Query.ANY`` is an
+    Labels are compared with the run's entities, as numbers for ``run`` only (PyBIDS
+    stores the other entities as strings). PyBIDS queries, which fMRIPrep writes to
+    ``fmriprep.toml`` as their ``repr`` (``'<Query.NONE: 1>'``; ``Query.ANY`` is an
     alias of ``Query.REQUIRED``), are evaluated: ``NONE`` selects runs without the
     entity, ``REQUIRED`` runs with it, and ``OPTIONAL`` every run. A list selects a run
-    if any of its values does.
+    if any of its values does. As in niworkflows' ``collect_data``, ``execution.task_id``
+    (``--task-id``) replaces the ``task`` of the BOLD filters.
 
     Returns
     -------
@@ -577,8 +580,11 @@ def _config_covers_run(config: Mapping, entities: Mapping) -> bool | None:
         if entity not in RUN_ENTITIES or entity == 'subject':
             continue
 
+        if entity == 'task' and task_id:
+            continue
+
         values = value if isinstance(value, list) else [value]
-        matches = [_filter_matches(val, entities.get(entity)) for val in values]
+        matches = [_filter_matches(val, entities.get(entity), entity) for val in values]
         if True in matches:
             continue
 
@@ -591,40 +597,41 @@ def _config_covers_run(config: Mapping, entities: Mapping) -> bool | None:
     return covers
 
 
-_QUERY = re.compile(r'<Query\.([A-Z_]+): -?\d+>')
+#: A serialized PyBIDS query: its ``repr`` (``<Query.NONE: 1>``) or ``str`` (``Query.NONE``)
+_QUERY = re.compile(r'<Query\.([A-Z_]+): -?\d+>|Query\.([A-Z_]+)')
 
 
-def _filter_matches(filter_value, label) -> bool | None:
-    """Whether one BIDS filter value selects an entity label (``None`` if absent).
+def _filter_matches(filter_value, label, entity: str) -> bool | None:
+    """Whether one BIDS filter value selects the ``entity`` label (``None`` if absent).
 
     Returns ``None`` if the value cannot be evaluated.
     """
     if isinstance(filter_value, bool) or not isinstance(filter_value, str | int):
         return None
 
-    if isinstance(filter_value, str) and 'Query' in filter_value:
-        match = _QUERY.fullmatch(filter_value)
-        query = match.group(1) if match else None
-        if query == 'NONE':
-            return label is None
+    match = _QUERY.fullmatch(filter_value) if isinstance(filter_value, str) else None
+    if not match:
+        return _same_label(filter_value, label, numeric=entity == 'run')
 
-        if query in ('REQUIRED', 'ANY'):
-            return label is not None
+    query = match.group(1) or match.group(2)
+    if query == 'NONE':
+        return label is None
 
-        if query == 'OPTIONAL':
-            return True
+    if query in ('REQUIRED', 'ANY'):
+        return label is not None
 
-        return None
+    if query == 'OPTIONAL':
+        return True
 
-    return _same_label(filter_value, label)
+    return None
 
 
-def _same_label(filter_value, label) -> bool:
-    """Compare a filter value with an entity label, as numbers when both are numbers."""
+def _same_label(filter_value, label, numeric: bool = False) -> bool:
+    """Compare a filter value with an entity label, with ``numeric`` as numbers if both are."""
     if label is None:
         return False
 
-    if str(filter_value).isdigit() and str(label).isdigit():
+    if numeric and str(filter_value).isdigit() and str(label).isdigit():
         return int(filter_value) == int(label)
 
     return str(filter_value) == str(label)

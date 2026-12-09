@@ -409,6 +409,12 @@ RUN = {'subject': '01', 'session': 'pre', 'task': 'rest', 'acquisition': 'mb', '
         ({'bids_filters': {'bold': {'acquisition': ['sb', '<Query.NONE: 1>']}}}, False),
         ({'bids_filters': {'bold': {'acquisition': ['mb', '<Query.NONE: 1>']}}}, True),
         ({'bids_filters': {'bold': {'reconstruction': ['mag', '<Query.NONE: 1>']}}}, True),
+        ({'bids_filters': {'bold': {'acquisition': 'Query.NONE'}}}, False),
+        # Labels that merely contain "Query" are labels
+        ({'bids_filters': {'bold': {'acquisition': 'QueryAcq'}}}, False),
+        # --task-id replaces the task of the BOLD filters
+        ({'task_id': 'rest', 'bids_filters': {'bold': {'task': 'nback'}}}, True),
+        ({'task_id': 'nback', 'bids_filters': {'bold': {'task': 'rest'}}}, False),
         # Filters that cannot be evaluated never exclude a run
         ({'bids_filters': {'bold': {'acquisition': '<Query.UNKNOWN: 9>'}}}, True),
         ({'bids_filters': {'bold': {'acquisition': ['sb', {'regex': 'm.*'}]}}}, True),
@@ -424,6 +430,23 @@ def test_select_configs_run_filters(execution, expected):
     assert bool(select_fmriprep_configs(configs, '01', 'pre', entities=RUN)) is expected
     # Without entities, only subject and session are matched
     assert select_fmriprep_configs(configs, '01', 'pre') == configs
+
+
+@pytest.mark.parametrize(
+    ('execution', 'entities', 'expected'),
+    [
+        ({'bids_filters': {'bold': {'acquisition': 'QueryA'}}}, {'acquisition': 'QueryA'}, True),
+        # Only run labels are numbers; other labels are compared as strings
+        ({'bids_filters': {'bold': {'task': '01'}}}, {'task': '1'}, False),
+        ({'task_id': '01'}, {'task': '1'}, False),
+        ({'bids_filters': {'bold': {'acquisition': 2}}}, {'acquisition': '2'}, True),
+        ({'bids_filters': {'bold': {'run': '002'}}}, {'run': 2}, True),
+    ],
+)
+def test_select_configs_run_labels(execution, entities, expected):
+    configs = {'a': {'execution': {'processing_groups': ['sub-01'], **execution}}}
+    entities = {'subject': '01', 'task': 'rest', **entities}
+    assert bool(select_fmriprep_configs(configs, '01', None, entities=entities)) is expected
 
 
 def _filtered_run(start, acquisition, ignore):
