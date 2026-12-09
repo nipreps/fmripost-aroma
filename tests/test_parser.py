@@ -93,3 +93,102 @@ def test_bids_filter_file_invalid(tmp_path, content):
     filter_file.write_text(content)
     with pytest.raises(SystemExit):
         _parse(tmp_path, '--bids-filter-file', str(filter_file))
+
+
+@pytest.fixture
+def restore_config():
+    """Restore the global config sections that ``parse_args`` modifies."""
+    from fmripost_aroma import config
+
+    sections = (config.execution, config.workflow, config.nipype, config.seeds)
+    saved = {
+        section: {k: v for k, v in vars(section).items() if not k.startswith('__')}
+        for section in sections
+    }
+    yield config
+    for section, attrs in saved.items():
+        for name in set(vars(section)) - set(attrs):
+            if not name.startswith('__'):
+                delattr(section, name)
+
+        for name, value in attrs.items():
+            setattr(section, name, value)
+
+    config.loggers.init()
+
+
+def test_explicit_dests(tmp_path):
+    from fmripost_aroma.cli.parser import _explicit_dests
+
+    parser = _build_parser()
+    args = [str(tmp_path), str(tmp_path / 'out'), 'participant', '--melodic-dimensionality', '0']
+    assert _explicit_dests(parser, args) == {
+        'bids_dir',
+        'output_dir',
+        'analysis_level',
+        'melodic_dim',
+    }
+    # Defaults are restored after the second parse
+    assert parser.get_default('melodic_dim') == 0
+    assert parser.get_default('work_dir') is not None
+
+
+def _config_parse(tmp_path, *args):
+    """Run ``parse_args`` on a minimal BIDS dataset with a config file."""
+    import json
+
+    from fmripost_aroma.cli.parser import parse_args
+
+    bids_dir = tmp_path / 'bids'
+    bids_dir.mkdir(exist_ok=True)
+    (bids_dir / 'dataset_description.json').write_text(
+        json.dumps({'Name': 'test', 'BIDSVersion': '1.9.0'}),
+    )
+    config_file = tmp_path / 'config.toml'
+    config_file.write_text(
+        '[execution]\n'
+        f'work_dir = "{(tmp_path / "file_work").as_posix()}"\n'
+        'log_level = 20\n'
+        '[workflow]\n'
+        'melodic_dim = 15\n'
+        'err_on_warn = true\n'
+    )
+    parse_args(
+        [
+            str(bids_dir),
+            str(tmp_path / 'out'),
+            'participant',
+            '--notrack',
+            '--config-file',
+            str(config_file),
+            *args,
+        ],
+    )
+
+
+def test_config_file_values_kept(tmp_path, restore_config):
+    """Values in the config file are not overwritten by argparse defaults."""
+    config = restore_config
+    _config_parse(tmp_path)
+    assert config.workflow.melodic_dim == 15
+    assert config.workflow.err_on_warn is True
+    assert config.execution.work_dir == tmp_path / 'file_work'
+    assert config.execution.log_level == 20
+    assert config.execution.output_dir == tmp_path / 'out'
+
+
+def test_config_file_cli_overrides(tmp_path, restore_config):
+    """Options given on the command line override the config file."""
+    config = restore_config
+    _config_parse(
+        tmp_path,
+        '--melodic-dimensionality',
+        '20',
+        '-w',
+        str(tmp_path / 'cli_work'),
+        '-vv',
+    )
+    assert config.workflow.melodic_dim == 20
+    assert config.workflow.err_on_warn is True
+    assert config.execution.work_dir == tmp_path / 'cli_work'
+    assert config.execution.log_level == 15
