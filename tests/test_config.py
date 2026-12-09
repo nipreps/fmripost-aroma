@@ -35,13 +35,19 @@ def execution(tmp_path, monkeypatch):
     return config.execution
 
 
+FILTERS_JSON = (
+    '{"run": 1, "task": "rest", "acquisition": null, "reconstruction": "*", '
+    '"echo": [1, "*"], "session": ["01", null]}'
+)
+
+
 def _filters():
     return {
         'run': 1,
         'task': 'rest',
         'acquisition': Query.NONE,
         'reconstruction': Query.ANY,
-        'echo': [1, 2],
+        'echo': [1, Query.ANY],
         'session': ['01', Query.NONE],
     }
 
@@ -52,7 +58,26 @@ def _check_filters(filters):
     assert type(filters['echo'][0]) is int
     assert filters['acquisition'] is Query.NONE
     assert filters['reconstruction'] is Query.ANY
+    assert filters['echo'][1] is Query.ANY
     assert filters['session'][1] is Query.NONE
+
+
+def _parsed_filters(tmp_path):
+    """Return the filters the command-line parser reads from ``FILTERS_JSON``."""
+    from fmripost_aroma.cli.parser import _build_parser
+
+    filter_file = tmp_path / 'filters.json'
+    filter_file.write_text(FILTERS_JSON)
+    opts = _build_parser().parse_args(
+        [
+            str(tmp_path),
+            str(tmp_path / 'out'),
+            'participant',
+            '--bids-filter-file',
+            str(filter_file),
+        ],
+    )
+    return opts.bids_filters
 
 
 def test_bids_filters_init(execution):
@@ -62,12 +87,19 @@ def test_bids_filters_init(execution):
     _check_filters(execution.bids_filters)
 
 
-def test_bids_filters_toml_round_trip(execution):
-    """Filters written to ``config.toml`` are restored with their original types."""
-    execution.bids_filters = _filters()
-    text = toml.dumps({'execution': {'bids_filters': execution.bids_filters}})
-    loaded = toml.loads(text)['execution']['bids_filters']
+def test_bids_filters_toml_round_trip(execution, tmp_path):
+    """Filters read by the parser, written to ``config.toml``, keep their types."""
+    import tomllib
+
+    execution.bids_filters = _parsed_filters(tmp_path)
+    _check_filters(execution.bids_filters)
+
+    # As config.to_filename and config.load do
+    text = toml.dumps({'execution': {'bids_filters': execution.get()['bids_filters']}})
+    loaded = tomllib.loads(text)['execution']['bids_filters']
     assert loaded['acquisition'] == '<Query.NONE: 1>'
+    # A mixed-type array, as TOML 1.0 allows (Query.ANY is an alias of Query.REQUIRED)
+    assert loaded['echo'] == [1, repr(Query.ANY)]
 
     execution.bids_filters = None
     execution.load({'bids_filters': loaded}, init=True)

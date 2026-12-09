@@ -79,6 +79,18 @@ def _build_parser(**kwargs):
             raise parser.error("Argument can't be less than one.")
         return value
 
+    def _non_negative_int(value, parser):
+        """Ensure an argument is an integer that is not lower than 0."""
+        try:
+            value = int(value)
+        except ValueError:
+            raise parser.error(f'Argument must be an integer. Received {value}.') from None
+
+        if value < 0:
+            raise parser.error(f"Argument can't be negative. Received {value}.")
+
+        return value
+
     def _slice_time_ref(value, parser):
         """Parse a slice-time reference, as fMRIPrep's ``--slice-time-ref`` does."""
         value = {'start': 0, 'middle': 0.5}.get(value, value)
@@ -104,12 +116,22 @@ def _build_parser(**kwargs):
         return value[4:] if value.startswith('sub-') else value
 
     def _filter_pybids_none_any(dct):
-        import bids
+        """Convert ``null`` and ``"*"`` to PyBIDS ``Query`` values, also inside lists."""
+        from bids.layout import Query
 
-        return {
-            k: bids.layout.Query.NONE if v is None else (bids.layout.Query.ANY if v == '*' else v)
-            for k, v in dct.items()
-        }
+        def _convert(value):
+            if isinstance(value, list):
+                return [_convert(val) for val in value]
+
+            if value is None:
+                return Query.NONE
+
+            if value == '*':
+                return Query.ANY
+
+            return value
+
+        return {k: _convert(v) for k, v in dct.items()}
 
     def _bids_filter(value, parser):
         from json import JSONDecodeError, loads
@@ -154,6 +176,7 @@ def _build_parser(**kwargs):
     PathExists = partial(_path_exists, parser=parser)
     IsFile = partial(_is_file, parser=parser)
     PositiveInt = partial(_min_one, parser=parser)
+    NonNegativeInt = partial(_non_negative_int, parser=parser)
     BIDSFilter = partial(_bids_filter, parser=parser)
     SliceTimeRef = partial(_slice_time_ref, parser=parser)
 
@@ -217,14 +240,16 @@ def _build_parser(**kwargs):
     )
     g_aroma.add_argument(
         '--melodic-seed',
-        dest='melodic_seed',
+        dest='_melodic_seed',
         action='store',
         type=int,
         default=None,
         help=(
             'Seed for the random number generator used by FSL MELODIC. '
             'Setting this ensures reproducible ICA decomposition. '
-            'If not set, a time-based seed will be generated for reproducibility.'
+            'If not set, the seed is derived from --random-seed, if given, '
+            'or else generated from the current time, as FSL does. '
+            'The seed used is recorded in the ICA model JSON sidecar.'
         ),
     )
 
@@ -447,7 +472,7 @@ def _build_parser(**kwargs):
         required=False,
         action='store',
         default=None,
-        type=int,
+        type=NonNegativeInt,
         help=(
             'Number of nonsteady-state volumes ICA-AROMA and denoising discard. '
             'Overrides automatic detection. This does not change the slice-timing '
@@ -589,21 +614,82 @@ discourage its usage.""",
     return parser
 
 
+def _explicit_dests(parser, args=None, namespace=None):
+    """Return the destinations of the options given explicitly on the command line.
+
+    The arguments are parsed a second time with every default suppressed, so only
+    options (and positional arguments) that were actually passed, or preset on
+    ``namespace``, end up in the namespace. The parser's defaults are restored afterwards.
+
+    Custom actions may read their destination (or another one) from the namespace
+    before setting it, e.g., niworkflows' ``OutputReferencesAction`` does
+    ``getattr(namespace, self.dest)``. So reading a destination that was not set
+    returns (a copy of) its original default, without adding it to the namespace.
+    """
+    from argparse import SUPPRESS, Namespace
+    from copy import deepcopy
+
+    defaults = {action: action.default for action in parser._actions}
+    fallbacks = {
+        action.dest: default
+        for action, default in defaults.items()
+        if action.dest is not SUPPRESS and default is not SUPPRESS
+    }
+
+    class _ExplicitNamespace(Namespace):
+        def __getattr__(self, name):
+            # Only called for attributes that are not set
+            if name in fallbacks:
+                return deepcopy(fallbacks[name])
+
+            raise AttributeError(name)
+
+    explicit = _ExplicitNamespace(**vars(namespace or Namespace()))
+    try:
+        for action in defaults:
+            action.default = SUPPRESS
+
+        parser.parse_args(args, explicit)
+    finally:
+        for action, default in defaults.items():
+            action.default = default
+
+    return set(vars(explicit))
+
+
 def parse_args(args=None, namespace=None):
     """Parse args and run further checks on the command line."""
 
     import logging
+    from copy import copy
+
+    # Arguments are parsed twice with --config-file, so neither may be used up by the first parse
+    if args is not None:
+        args = list(args)
+
+    explicit_namespace = copy(namespace)
 
     parser = _build_parser()
     opts = parser.parse_args(args, namespace)
+    settings = vars(opts)
 
     if opts.config_file:
-        skip = {} if opts.reports_only else {'execution': ('run_uuid',)}
-        config.load(opts.config_file, skip=skip, init=False)
+        new_run_uuid = config.execution.run_uuid
+        config.load(opts.config_file, init=False)
         config.loggers.cli.info(f'Loaded previous configuration file {opts.config_file}')
 
-    config.execution.log_level = int(max(25 - 5 * opts.verbose_count, logging.DEBUG))
-    config.from_dict(vars(opts), init=['nipype'])
+        # Only options given on the command line override the file, not argparse defaults
+        explicit = _explicit_dests(parser, args, explicit_namespace)
+        settings = {k: v for k, v in settings.items() if k in explicit}
+
+        # Reports-only runs (set on the command line or in the file) reuse the file's run UUID
+        if not settings.get('reports_only', config.execution.reports_only):
+            config.execution.run_uuid = new_run_uuid
+
+    if not opts.config_file or 'verbose_count' in settings:
+        config.execution.log_level = int(max(25 - 5 * opts.verbose_count, logging.DEBUG))
+
+    config.from_dict(settings, init=['nipype'])
 
     if not config.execution.notrack:
         import importlib.util
@@ -684,7 +770,11 @@ def parse_args(args=None, namespace=None):
         build_log.info(
             'Making sure the input data is BIDS compliant (warnings can be ignored in most cases).'
         )
-        validate_input_dir(config.environment.exec_env, opts.bids_dir, opts.participant_label)
+        validate_input_dir(
+            config.environment.exec_env,
+            bids_dir,
+            config.execution.participant_label,
+        )
 
     # Setup directories
     config.execution.log_dir = config.execution.output_dir / 'logs'

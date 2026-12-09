@@ -85,6 +85,65 @@ def test_find_fmriprep_configs_by_run(tmp_path):
     assert other == {}
 
 
+@pytest.mark.parametrize(
+    ('section', 'key'),
+    [('workflow', 'anat_only'), ('execution', 'boilerplate_only')],
+)
+def test_find_fmriprep_configs_skips_runs_without_bold(tmp_path, section, key):
+    """An --anat-only (or --boilerplate-only) run did not process the BOLD series."""
+    import toml
+
+    from fmripost_aroma.utils.planning import resolve_dummy_scans
+
+    fmriprep = tmp_path / 'fmriprep'
+    _write_toml(
+        fmriprep / 'sub-01/log/20260101-000000_aaa/fmriprep.toml',
+        ['sub-01'],
+        anat_only=False,
+        dummy_scans=3,
+    )
+    # fMRIPrep's default dummy_scans (None) is not written to its configuration
+    skipped = {'execution': {'processing_groups': ['sub-01']}, 'workflow': {'anat_only': False}}
+    skipped[section][key] = True
+    path = fmriprep / 'sub-01/log/20251201-000000_bbb/fmriprep.toml'
+    path.parent.mkdir(parents=True)
+    path.write_text(toml.dumps(skipped))
+
+    configs = records.find_fmriprep_configs([fmriprep], {'subject': '01', 'task': 'rest'})
+    assert list(configs) == [str(fmriprep / 'sub-01/log/20260101-000000_aaa/fmriprep.toml')]
+    assert resolve_dummy_scans(fmriprep_configs=configs).count == 3
+
+
+def test_find_fmriprep_configs_prefers_newest_rerun(tmp_path):
+    """A re-run with different settings overwrote the outputs; its record wins."""
+    from fmripost_aroma.utils.planning import resolve_dummy_scans
+
+    fmriprep = tmp_path / 'fmriprep'
+    newest = fmriprep / 'sub-01/log/20260101-000000_bbb/fmriprep.toml'
+    older = fmriprep / 'sub-01/log/20250101-000000_aaa/fmriprep.toml'
+    _write_toml(older, ['sub-01'], dummy_scans=2)
+    _write_toml(newest, ['sub-01'], dummy_scans=3)
+
+    with pytest.warns(UserWarning, match='20250101-000000_aaa'):
+        configs = records.find_fmriprep_configs([fmriprep], {'subject': '01', 'task': 'rest'})
+
+    assert list(configs) == [str(newest)]
+    assert resolve_dummy_scans(fmriprep_configs=configs).count == 3
+
+
+def test_find_fmriprep_configs_rerun_same_settings(tmp_path, recwarn):
+    """Re-runs with the same settings need no warning."""
+    fmriprep = tmp_path / 'fmriprep'
+    newest = fmriprep / 'sub-01/log/20260101-000000_bbb/fmriprep.toml'
+    older = fmriprep / 'sub-01/log/20250101-000000_aaa/fmriprep.toml'
+    _write_toml(older, ['sub-01'], dummy_scans=3)
+    _write_toml(newest, ['sub-01'], dummy_scans=3)
+
+    configs = records.find_fmriprep_configs([fmriprep], {'subject': '01', 'task': 'rest'})
+    assert list(configs) == [str(newest)]
+    assert not [warning for warning in recwarn if 'more than once' in str(warning.message)]
+
+
 def test_load_sidecars(tmp_path):
     sidecar = tmp_path / 'bold.json'
     sidecar.write_text(json.dumps({'SliceTimingCorrected': True, 'StartTime': 0.75}))
@@ -207,6 +266,33 @@ def test_fieldmap_estimator_methods_by_sources(monkeypatch, raw_sources, expecte
         raw_sources=raw_sources,
     )
     assert methods == {'auto00003': expected}
+
+
+def test_fieldmap_estimator_methods_unserializes_query_filters(monkeypatch):
+    from bids.layout import Query
+
+    calls = _fake_estimators(monkeypatch, ESTIMATORS)
+    configs = {
+        'a': {
+            'execution': {
+                'bids_filters': {
+                    'fmap': {'acquisition': '<Query.NONE: 1>', 'run': ['<Query.REQUIRED: 2>', 1]},
+                },
+            },
+        },
+    }
+    records.fieldmap_estimator_methods(
+        None,
+        'bold.nii.gz',
+        '01',
+        None,
+        configs,
+        fmap_id='x',
+        raw_sources=[],
+    )
+    assert calls[0]['filters'] == {'acquisition': Query.NONE, 'run': [Query.ANY, 1]}
+    # The configuration itself is left as read
+    assert configs['a']['execution']['bids_filters']['fmap']['acquisition'] == '<Query.NONE: 1>'
 
 
 @pytest.mark.parametrize('raw_sources', [[], ['sub-01/fmap/sub-01_phasediff.nii.gz']])

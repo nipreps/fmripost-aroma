@@ -10,6 +10,7 @@ from nipype.interfaces.base import (
     File,
     SimpleInterface,
     TraitedSpec,
+    isdefined,
     traits,
 )
 
@@ -24,6 +25,12 @@ class _AROMAClassifierInputSpec(BaseInterfaceInputSpec):
     component_stats = File(exists=True, desc='melodic component statistics file')
     TR = traits.Float(desc='repetition time in seconds')
     skip_vols = traits.Int(desc='number of volumes to skip at the beginning of the timeseries')
+    seed = traits.Int(
+        desc=(
+            'seed for the random subsets of volumes used by the maximum motion parameter '
+            'correlation feature'
+        ),
+    )
 
 
 class _AROMAClassifierOutputSpec(TraitedSpec):
@@ -42,12 +49,15 @@ class AROMAClassifier(SimpleInterface):
         TR = self.inputs.TR
         motion_params = utils.load_motpars(self.inputs.motpars, source='fmriprep')
         motion_params = motion_params[self.inputs.skip_vols :, :]
-        mixing = np.loadtxt(self.inputs.mixing)  # T x C
-        component_maps = nb.load(self.inputs.component_maps)  # X x Y x Z x C
-        if mixing.shape[1] != component_maps.shape[3]:
+        # T x C; a one-component mixing matrix is still 2D
+        mixing = np.loadtxt(self.inputs.mixing, ndmin=2)
+        # X x Y x Z x C; a single component may be stored as a 3D image
+        component_maps = nb.load(self.inputs.component_maps)
+        n_maps = component_maps.shape[3] if component_maps.ndim == 4 else 1
+        if mixing.shape[1] != n_maps:
             raise ValueError(
                 f'Number of columns in mixing matrix ({mixing.shape[1]}) does not match '
-                f'fourth dimension of component maps file ({component_maps.shape[3]}).'
+                f'number of components in component maps file ({n_maps}).'
             )
 
         if mixing.shape[0] != motion_params.shape[0]:
@@ -64,14 +74,18 @@ class AROMAClassifier(SimpleInterface):
         metric_metadata.update(spatial_metadata)
 
         config.loggers.interface.info('  - extracting the Maximum RP correlation feature')
-        ts_df, ts_metadata = features.feature_time_series(mixing, motion_params)
+        seed = self.inputs.seed if isdefined(self.inputs.seed) else None
+        ts_df, ts_metadata = features.feature_time_series(
+            mixing,
+            motion_params,
+            random_state=seed,
+        )
         features_df = pd.concat([features_df, ts_df], axis=1)
         metric_metadata.update(ts_metadata)
 
         config.loggers.interface.info('  - extracting the High-frequency content feature')
-        # Should probably check that the frequencies match up with MELODIC's outputs
-        mixing_fft, _ = utils.get_spectrum(mixing, TR)
-        freq_df, freq_metadata = features.feature_frequency(mixing_fft, TR, f_hp=0.01)
+        mixing_fft, freqs = utils.get_spectrum(mixing, TR)
+        freq_df, freq_metadata = features.feature_frequency(mixing_fft, freqs, TR, f_hp=0.01)
         features_df = pd.concat([features_df, freq_df], axis=1)
         metric_metadata.update(freq_metadata)
 

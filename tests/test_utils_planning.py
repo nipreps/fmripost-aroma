@@ -9,6 +9,7 @@ from fmripost_aroma.utils.collect import RunInputs
 from fmripost_aroma.utils.planning import (
     RunPlan,
     compute_tzero,
+    newest_fmriprep_configs,
     plan_run,
     resolve_dummy_scans,
     resolve_jacobian,
@@ -366,6 +367,36 @@ def test_select_configs_keeps_every_match():
     ]
 
 
+def test_newest_configs_by_log_folder_and_run_uuid():
+    configs = {
+        # Windows paths, ordered by the log folder name
+        'sub-01\\log\\20250101-000000_a\\fmriprep.toml': {'workflow': {'dummy_scans': 2}},
+        'sub-01\\log\\20260101-000000_b\\fmriprep.toml': {'workflow': {'dummy_scans': 3}},
+        # execution.run_uuid takes precedence over the folder name
+        'copied/fmriprep.toml': {
+            'execution': {'run_uuid': '20240101-000000_c'},
+            'workflow': {'dummy_scans': 4},
+        },
+    }
+    with pytest.warns(UserWarning, match='20250101-000000_a.*copied'):
+        newest = newest_fmriprep_configs(configs)
+
+    assert list(newest) == ['sub-01\\log\\20260101-000000_b\\fmriprep.toml']
+
+
+def test_newest_configs_keeps_ties_and_unordered():
+    tied = {
+        'sub-01/log/20260101-000000_a/fmriprep.toml': _pg('sub-01_ses-pre'),
+        'sub-01/ses-pre/log/20260101-000000_a/fmriprep.toml': _pg('sub-01_ses-pre'),
+        'sub-01/log/20250101-000000_b/fmriprep.toml': _pg('sub-01_ses-pre'),
+    }
+    assert sorted(newest_fmriprep_configs(tied)) == sorted(list(tied)[:2])
+
+    # Without a start time for every configuration, they cannot be ordered
+    unordered = {**tied, 'sub-01/log/custom/fmriprep.toml': _pg('sub-01_ses-pre')}
+    assert newest_fmriprep_configs(unordered) == unordered
+
+
 RUN = {'subject': '01', 'session': 'pre', 'task': 'rest', 'acquisition': 'mb', 'run': 2}
 
 
@@ -386,9 +417,26 @@ RUN = {'subject': '01', 'session': 'pre', 'task': 'rest', 'acquisition': 'mb', '
         ({'bids_filters': {'bold': {'session': 'post'}}}, False),
         # The run has no reconstruction entity, so a filter on one excludes it
         ({'bids_filters': {'bold': {'reconstruction': 'mag'}}}, False),
-        # Filters that cannot be evaluated never exclude a run
+        # Serialized PyBIDS queries: NONE selects runs without the entity, ANY (written as
+        # REQUIRED) runs with it, OPTIONAL every run
         ({'bids_filters': {'bold': {'reconstruction': '<Query.NONE: 1>'}}}, True),
+        ({'bids_filters': {'bold': {'acquisition': '<Query.NONE: 1>'}}}, False),
+        ({'bids_filters': {'bold': {'acquisition': '<Query.REQUIRED: 2>'}}}, True),
         ({'bids_filters': {'bold': {'acquisition': ['<Query.ANY: 2>']}}}, True),
+        ({'bids_filters': {'bold': {'reconstruction': '<Query.REQUIRED: 2>'}}}, False),
+        ({'bids_filters': {'bold': {'reconstruction': '<Query.OPTIONAL: 3>'}}}, True),
+        ({'bids_filters': {'bold': {'acquisition': ['sb', '<Query.NONE: 1>']}}}, False),
+        ({'bids_filters': {'bold': {'acquisition': ['mb', '<Query.NONE: 1>']}}}, True),
+        ({'bids_filters': {'bold': {'reconstruction': ['mag', '<Query.NONE: 1>']}}}, True),
+        ({'bids_filters': {'bold': {'acquisition': 'Query.NONE'}}}, False),
+        # Labels that merely contain "Query" are labels
+        ({'bids_filters': {'bold': {'acquisition': 'QueryAcq'}}}, False),
+        # --task-id replaces the task of the BOLD filters
+        ({'task_id': 'rest', 'bids_filters': {'bold': {'task': 'nback'}}}, True),
+        ({'task_id': 'nback', 'bids_filters': {'bold': {'task': 'rest'}}}, False),
+        # Filters that cannot be evaluated never exclude a run
+        ({'bids_filters': {'bold': {'acquisition': '<Query.UNKNOWN: 9>'}}}, True),
+        ({'bids_filters': {'bold': {'acquisition': ['sb', {'regex': 'm.*'}]}}}, True),
         ({'bids_filters': {'bold': {'suffix': 'sbref'}}}, True),
         ({'bids_filters': {'bold': {'subject': '02'}}}, True),
         # Filters of other data types do not apply to the BOLD series
@@ -401,6 +449,76 @@ def test_select_configs_run_filters(execution, expected):
     assert bool(select_fmriprep_configs(configs, '01', 'pre', entities=RUN)) is expected
     # Without entities, only subject and session are matched
     assert select_fmriprep_configs(configs, '01', 'pre') == configs
+
+
+@pytest.mark.parametrize(
+    ('execution', 'entities', 'expected'),
+    [
+        ({'bids_filters': {'bold': {'acquisition': 'QueryA'}}}, {'acquisition': 'QueryA'}, True),
+        # Only run labels are numbers; other labels are compared as strings
+        ({'bids_filters': {'bold': {'task': '01'}}}, {'task': '1'}, False),
+        ({'task_id': '01'}, {'task': '1'}, False),
+        ({'bids_filters': {'bold': {'acquisition': 2}}}, {'acquisition': '2'}, True),
+        ({'bids_filters': {'bold': {'run': '002'}}}, {'run': 2}, True),
+    ],
+)
+def test_select_configs_run_labels(execution, entities, expected):
+    configs = {'a': {'execution': {'processing_groups': ['sub-01'], **execution}}}
+    entities = {'subject': '01', 'task': 'rest', **entities}
+    assert bool(select_fmriprep_configs(configs, '01', None, entities=entities)) is expected
+
+
+def _filtered_run(start, acquisition, ignore):
+    return {
+        'execution': {
+            'processing_groups': ['sub-01_ses-pre'],
+            'run_uuid': f'{start}_x',
+            'bids_filters': {'bold': {'acquisition': acquisition}},
+        },
+        'workflow': {'ignore': ignore},
+    }
+
+
+def test_select_configs_query_filter_does_not_replace_covering_run():
+    """A newer run whose ``Query.NONE`` filter excluded the run must not replace an older one.
+
+    fMRIPrep writes ``null`` filters to ``fmriprep.toml`` as ``'<Query.NONE: 1>'``.
+    """
+    configs = {
+        'jan': _filtered_run('20260101-000000', 'mb', ['slicetiming']),
+        'feb': _filtered_run('20260201-000000', '<Query.NONE: 1>', []),
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert list(select_fmriprep_configs(configs, '01', 'pre', entities=RUN)) == ['jan']
+        no_acq = {key: val for key, val in RUN.items() if key != 'acquisition'}
+        assert list(select_fmriprep_configs(configs, '01', 'pre', entities=no_acq)) == ['feb']
+
+
+@pytest.mark.parametrize(
+    ('unknown_start', 'expected'),
+    [
+        # An unevaluable filter cannot make a newer run replace one that covered the run...
+        ('20260201-000000', ['jan', 'unknown']),
+        # ...and a run that covered the run replaced older runs, whatever their filters
+        ('20251201-000000', ['jan']),
+    ],
+)
+def test_select_configs_unevaluable_filter(unknown_start, expected):
+    configs = {
+        'jan': _filtered_run('20260101-000000', 'mb', ['slicetiming']),
+        'unknown': _filtered_run(unknown_start, {'regex': 'm.*'}, []),
+    }
+    selected = select_fmriprep_configs(configs, '01', 'pre', entities=RUN)
+    assert sorted(selected) == expected
+
+
+def test_select_configs_unevaluable_filters_only():
+    configs = {
+        'a': _filtered_run('20260101-000000', {'regex': 'm.*'}, []),
+        'b': _filtered_run('20260201-000000', {'regex': 'mb'}, []),
+    }
+    assert sorted(select_fmriprep_configs(configs, '01', 'pre', entities=RUN)) == ['a', 'b']
 
 
 # resolve_stc

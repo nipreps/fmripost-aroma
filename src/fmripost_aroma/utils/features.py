@@ -13,11 +13,16 @@ from fmripost_aroma.utils import utils
 LGR = logging.getLogger(__name__)
 
 
-def feature_time_series(mixing: np.ndarray, motpars: np.ndarray):
+def feature_time_series(
+    mixing: np.ndarray,
+    motpars: np.ndarray,
+    random_state: int | np.random.Generator | None = None,
+):
     """Extract maximum motion parameter correlation scores from components.
 
     This function determines the maximum robust correlation of each component
-    time series with a model of 72 realignment parameters.
+    time series with a model of 36 regressors derived from the realignment parameters,
+    correlated both as is and squared (72 correlations per component).
 
     Parameters
     ----------
@@ -27,6 +32,10 @@ def feature_time_series(mixing: np.ndarray, motpars: np.ndarray):
         Motion parameters are (time x 6), with the first three columns being
         rotation parameters (in radians) and the final three being translation
         parameters (in mm).
+    random_state : int, numpy.random.Generator, or None, optional
+        Seed or generator for drawing the random subsets of volumes.
+        The same seed gives the same feature scores.
+        If None, fresh entropy from the operating system is used.
 
     Returns
     -------
@@ -48,14 +57,16 @@ def feature_time_series(mixing: np.ndarray, motpars: np.ndarray):
                 'their derivatives (6), '
                 'the parameters and their derivatives time-shifted one TR forward (12), and '
                 'the parameters and their derivatives time-shifted one TR backward (12). '
-                'The correlations are performed on a series of 1000 permutations, '
-                'in which 90 percent of the volumes are selected from both the '
-                'component time series and the motion parameters. '
-                'The correlation is performed between each permuted component time series and '
-                'each permuted regressor in the motion parameter model, '
-                'as well as the squared versions of both. '
-                'The maximum correlation coefficient from each permutation is retained and these '
-                'correlation coefficients are averaged across permutations for the final metric.'
+                'The correlations are performed on a series of 1000 random subsets, '
+                'in each of which 90 percent of the volumes are selected, without replacement, '
+                'from both the component time series and the motion parameters. '
+                'The correlation is performed between each subset component time series and '
+                'each subset regressor in the motion parameter model, '
+                'as well as the squared versions of both (72 correlations). '
+                'Regressors that are constant within a subset (for example, a rotation that is '
+                'always zero, and its derivative) have no defined correlation and are ignored. '
+                'The maximum absolute correlation coefficient from each subset is retained and '
+                'these correlation coefficients are averaged across subsets for the final metric.'
             ),
             'Units': 'arbitrary',
         },
@@ -87,31 +98,61 @@ def feature_time_series(mixing: np.ndarray, motpars: np.ndarray):
     n_splits = 1000
     n_volumes, n_components = mixing.shape
     n_rows_to_choose = int(round(0.9 * n_volumes))
+    rng = np.random.default_rng(random_state)
 
     # Max correlations for multiple splits of the dataset (for a robust estimate)
     max_correlations = np.empty((n_splits, n_components))
     for i_split in range(n_splits):
         # Select a random subset of 90% of the dataset rows (*without* replacement)
-        chosen_rows = np.random.choice(a=range(n_volumes), size=n_rows_to_choose, replace=False)
+        chosen_rows = rng.choice(n_volumes, size=n_rows_to_choose, replace=False)
 
-        # Combined correlations between RP and IC time-series, squared and non squared
-        correl_nonsquared = utils.cross_correlation(mixing[chosen_rows], rp_model[chosen_rows])
-        correl_squared = utils.cross_correlation(
-            mixing[chosen_rows] ** 2, rp_model[chosen_rows] ** 2
-        )
-        correl_both = np.hstack((correl_squared, correl_nonsquared))
+        # Combined correlations between RP and IC time-series, squared and non squared.
+        # A regressor (or component) that is constant over the chosen rows has zero variance,
+        # so its correlations are NaN; for example, a rotation that is always zero
+        # (and therefore its derivative and shifted copies).
+        with np.errstate(divide='ignore', invalid='ignore'):
+            correl_nonsquared = utils.cross_correlation(
+                mixing[chosen_rows],
+                rp_model[chosen_rows],
+            )
+            correl_squared = utils.cross_correlation(
+                mixing[chosen_rows] ** 2,
+                rp_model[chosen_rows] ** 2,
+            )
 
-        # Maximum absolute temporal correlation for every IC
-        max_correlations[i_split] = np.abs(correl_both).max(axis=1)
+        correl_both = np.abs(np.hstack((correl_squared, correl_nonsquared)))
+
+        # Maximum absolute temporal correlation for every IC, ignoring undefined (NaN)
+        # correlations so that one constant regressor does not make the maximum NaN.
+        has_correl = ~np.all(np.isnan(correl_both), axis=1)
+        max_correlations[i_split] = np.nan
+        max_correlations[i_split, has_correl] = np.nanmax(correl_both[has_correl], axis=1)
 
     # Feature score is the mean of the maximum correlation over all the random splits.
-    # Avoid propagating occasional nans that arise in artificial test cases
-    max_RP_corr = np.nanmean(max_correlations, axis=0)
+    # A split stays NaN only when a component has no defined correlation with any regressor
+    # (e.g., it is constant over the chosen rows), so such splits are skipped.
+    is_defined = ~np.all(np.isnan(max_correlations), axis=0)
+    max_RP_corr = np.full(n_components, np.nan)
+    max_RP_corr[is_defined] = np.nanmean(max_correlations[:, is_defined], axis=0)
+    if not np.all(is_defined):
+        undefined = np.flatnonzero(~is_defined) + 1
+        LGR.warning(
+            'The maximum motion parameter correlation (max_RP_corr) is undefined (NaN) for '
+            f'component(s) {", ".join(map(str, undefined))}, so the hyperplane criterion '
+            'cannot classify them. Check the motion parameters and the mixing matrix '
+            'for constant columns.'
+        )
+
     metric_df = pd.DataFrame(data=max_RP_corr, columns=['max_RP_corr'])
     return metric_df, metric_metadata
 
 
-def feature_frequency(mixing_fft: np.ndarray, TR: float, f_hp: float = 0.01):
+def feature_frequency(
+    mixing_fft: np.ndarray,
+    frequencies: np.ndarray,
+    TR: float,
+    f_hp: float = 0.01,
+):
     """Extract the high-frequency content feature scores.
 
     This function determines the frequency, as fraction of the Nyquist
@@ -121,12 +162,15 @@ def feature_frequency(mixing_fft: np.ndarray, TR: float, f_hp: float = 0.01):
     Parameters
     ----------
     mixing_fft : numpy.ndarray of shape (F, C)
-        Stored array is (frequency x component), with frequencies
-        ranging from 0 Hz to Nyquist frequency.
+        Power spectrum of the component time series (frequency x component),
+        as returned by :func:`fmripost_aroma.utils.utils.get_spectrum`.
+    frequencies : numpy.ndarray of shape (F,)
+        Frequency, in Hz, of each row of ``mixing_fft``.
     TR : float
         TR (in seconds) of the fMRI data
     f_hp: float, optional
         High-pass cutoff frequency in spectrum computations.
+        Only frequencies above this value are used.
 
     Returns
     -------
@@ -137,17 +181,32 @@ def feature_frequency(mixing_fft: np.ndarray, TR: float, f_hp: float = 0.01):
         If the ``metric_metadata`` input was None, then None will be returned.
         Otherwise, this will be a dictionary containing existing information,
         as well as new metadata for the ``HFC`` metric.
+
+    Notes
+    -----
+    The original ICA-AROMA labels row k (1-based) of MELODIC's ``melodic_FTmix``
+    as ``k * Nyquist / F``. That is correct for ``melodic_FTmix``, which has no
+    0 Hz row, but not for a spectrum that includes it, so the frequencies are
+    passed in explicitly here.
     """
     metric_metadata = {
         'HFC': {
             'LongName': 'High-frequency content',
             'Description': (
-                'The proportion of the power spectrum for each component that falls above '
-                f'{f_hp} Hz.'
+                'The frequency at which the cumulative power spectrum of each component, '
+                f'restricted to frequencies above {f_hp} Hz, is closest to half of its total, '
+                f'rescaled so that {f_hp} Hz is 0 and the Nyquist frequency is 1.'
             ),
             'Units': 'arbitrary',
         },
     }
+
+    frequencies = np.asarray(frequencies)
+    if frequencies.shape != (mixing_fft.shape[0],):
+        raise ValueError(
+            f'Number of frequencies ({frequencies.shape}) does not match '
+            f'number of rows in mixing_fft ({mixing_fft.shape[0]}).'
+        )
 
     # Determine sample frequency
     Fs = 1 / TR
@@ -155,16 +214,10 @@ def feature_frequency(mixing_fft: np.ndarray, TR: float, f_hp: float = 0.01):
     # Determine Nyquist-frequency
     Ny = Fs / 2
 
-    n_frequencies = mixing_fft.shape[0]
-
-    # Determine which frequencies are associated with every row in the
-    # melodic_FTmix file (assuming the rows range from 0Hz to Nyquist)
-    frequencies = Ny * np.arange(1, n_frequencies + 1) / n_frequencies
-
-    # Only include frequencies higher than f_hp Hz
-    included_freqs_idx = np.squeeze(np.array(np.where(frequencies > f_hp)))
-    mixing_fft = mixing_fft[included_freqs_idx, :]
-    frequencies = frequencies[included_freqs_idx]
+    # Only include frequencies higher than f_hp Hz (this also drops the 0 Hz row)
+    included_freqs = frequencies > f_hp
+    mixing_fft = mixing_fft[included_freqs, :]
+    frequencies = frequencies[included_freqs]
 
     # Set frequency range to [0-1]
     frequencies_normalized = (frequencies - f_hp) / (Ny - f_hp)
@@ -242,8 +295,12 @@ def feature_spatial(component_maps):
         },
     }
 
-    # Get the number of ICs
+    # Get the number of ICs. A single component may be stored as a 3D image,
+    # which is treated as one volume.
     components_img = nb.load(component_maps)
+    if components_img.ndim == 3:
+        components_img = image.concat_imgs([components_img])
+
     n_components = components_img.shape[3]
 
     csf_mask = image.resample_to_img(
@@ -260,7 +317,7 @@ def feature_spatial(component_maps):
     metric_df = pd.DataFrame(columns=['edge_fract', 'csf_fract'], data=np.zeros((n_components, 2)))
     for i_comp in range(n_components):
         # Extract IC from the merged melodic_IC_thr2MNI2mm file
-        component_img = image.index_img(component_maps, i_comp)
+        component_img = image.index_img(components_img, i_comp)
 
         # Change to absolute Z-values
         component_img = image.math_img('np.abs(img)', img=component_img)

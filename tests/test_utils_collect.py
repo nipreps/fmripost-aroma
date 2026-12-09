@@ -351,6 +351,75 @@ def test_collect_run_multiple_datasets(tmp_path):
         collect_run(_raw(), fmriprep_dirs=[func_root, other_root])
 
 
+def _split_datasets(tmp_path, start_time_b=0.5):
+    """Make a full-level dataset in T1w space and a resampling-level one in MNI space.
+
+    Each holds the preprocessed BOLD series, and the sidecar, of its own space.
+    """
+    func_a = [
+        *FUNC_MINIMAL,
+        {**RUN, 'desc': 'confounds', 'suffix': 'timeseries', 'extension': '.tsv'},
+        {
+            **RUN,
+            'space': 'T1w',
+            'desc': 'preproc',
+            'suffix': 'bold',
+            'metadata': {'SliceTimingCorrected': True, 'StartTime': 0.5},
+        },
+        {**RUN, 'space': 'T1w', 'desc': 'brain', 'suffix': 'mask'},
+    ]
+    func_b = [
+        {
+            **RUN,
+            'space': 'MNI152NLin6Asym',
+            'res': '2',
+            'desc': 'preproc',
+            'suffix': 'bold',
+            'metadata': {'SliceTimingCorrected': True, 'StartTime': start_time_b},
+        },
+        {**RUN, 'space': 'MNI152NLin6Asym', 'res': '2', 'desc': 'brain', 'suffix': 'mask'},
+    ]
+    root_a = _make(tmp_path, 'full', {'01': {'anat': ANAT, 'func': func_a}})
+    root_b = _make(tmp_path, 'resampling', {'01': {'func': func_b}})
+    return root_a, root_b
+
+
+def test_collect_run_sidecars_from_several_datasets(tmp_path):
+    """Datasets with preprocessed BOLD in different spaces combine their sidecars."""
+    root_a, root_b = _split_datasets(tmp_path)
+
+    inputs = collect_run(
+        _raw(),
+        fmriprep_dirs=[root_a, root_b, root_a],
+        references=[('T1w', {})],
+    )
+    assert _names(inputs.preproc_sidecars) == [
+        'sub-01_task-rest_run-1_space-T1w_desc-preproc_bold.json',
+        'sub-01_task-rest_run-1_space-MNI152NLin6Asym_res-2_desc-preproc_bold.json',
+    ]
+    assert sorted(inputs.preproc) == ['MNI152NLin6Asym:res-2', 'T1w']
+    assert inputs.confounds is not None
+
+    # Dataset order sets the order of the sidecars
+    swapped = collect_run(_raw(), fmriprep_dirs=[root_b, root_a])
+    assert swapped.preproc_sidecars == inputs.preproc_sidecars[::-1]
+
+
+def test_collect_run_sidecars_disagree(tmp_path):
+    """Sidecars combined from several datasets must agree on slice timing."""
+    from fmripost_aroma.utils.fmriprep_records import load_sidecars
+    from fmripost_aroma.utils.planning import resolve_stc
+
+    root_a, root_b = _split_datasets(tmp_path, start_time_b=0.3)
+    inputs = collect_run(_raw(), fmriprep_dirs=[root_a, root_b])
+    assert len(inputs.preproc_sidecars) == 2
+    with pytest.raises(ValueError, match='disagree on slice timing'):
+        resolve_stc(
+            {'SliceTiming': [0.0, 0.5, 1.0]},
+            preproc_sidecars=load_sidecars(inputs.preproc_sidecars),
+        )
+
+
 def test_collect_run_two_fieldmaps(tmp_path):
     """More than one fieldmap applying to a run is an error."""
     fmaps = FMAP + [{**item, 'fmapid': 'auto00001'} for item in FMAP]

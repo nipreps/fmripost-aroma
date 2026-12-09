@@ -84,7 +84,7 @@ def classification(features_df: pd.DataFrame):
                 'HFC': f'The HFC value is higher than {THR_HFC}',
                 'hyperplane': (
                     'After the max_RP_corr and edge_fract values are projected '
-                    'to a hyperplane, the projected point is less than zero.'
+                    'to a hyperplane, the projected point is greater than zero.'
                 ),
             },
         },
@@ -396,6 +396,10 @@ def get_resource_path():
 def get_spectrum(data: np.array, tr: float):
     """Return the power spectrum and corresponding frequencies of a time series.
 
+    Odd-length time series are zero-padded by one sample before the FFT,
+    as FSL MELODIC's ``calc_FFT`` does when it writes ``melodic_FTmix``.
+    The spectrum then always ends at the Nyquist frequency.
+
     Parameters
     ----------
     data : numpy.ndarray of shape (T, C) or (T,)
@@ -408,8 +412,10 @@ def get_spectrum(data: np.array, tr: float):
     -------
     power_spectrum : numpy.ndarray of shape (F, C)
         Power spectrum of the input time series. C is component, F is frequency.
+        F is ``N // 2 + 1``, where N is T rounded up to an even number.
+        The first row is the 0 Hz (DC) term and the last row is the Nyquist frequency.
     freqs : numpy.ndarray of shape (F,)
-        Frequencies corresponding to the columns of power_spectrum.
+        Frequencies, in Hz, corresponding to the rows of power_spectrum.
     """
     if data.ndim > 2:
         raise ValueError(f'Input `data` must be 1D or 2D, not {data.ndim}D')
@@ -417,10 +423,14 @@ def get_spectrum(data: np.array, tr: float):
     if data.ndim == 1:
         data = data[:, None]
 
-    power_spectrum = np.abs(np.fft.rfft(data, axis=0)) ** 2
-    freqs = np.fft.rfftfreq((power_spectrum.shape[0] * 2) - 1, tr)
-    idx = np.argsort(freqs)
-    return power_spectrum[idx, :], freqs[idx]
+    n_samples = data.shape[0] + (data.shape[0] % 2)
+    power_spectrum = np.abs(np.fft.rfft(data, n=n_samples, axis=0)) ** 2
+    # Same values as np.fft.rfftfreq(n_samples, tr), but computed in the same order as
+    # ICA-AROMA (Nyquist * k / F), so a bin at exactly f_hp rounds the same way
+    nyquist = (1 / tr) / 2
+    n_freqs = n_samples // 2
+    freqs = nyquist * np.arange(n_freqs + 1) / n_freqs
+    return power_spectrum, freqs
 
 
 def _get_wf_name(bold_fname, prefix):

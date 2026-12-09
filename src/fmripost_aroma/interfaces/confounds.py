@@ -72,7 +72,14 @@ class _ICAConfoundsInputSpec(BaseInterfaceInputSpec):
     mixing = File(exists=True, desc='melodic mixing matrix')
     aroma_features = File(exists=True, desc='output confounds file extracted from ICA-AROMA')
     skip_vols = traits.Int(desc='number of non steady state volumes identified')
-    err_on_aroma_warn = traits.Bool(False, usedefault=True, desc='raise error if aroma fails')
+    err_on_aroma_warn = traits.Bool(
+        False,
+        usedefault=True,
+        desc=(
+            'raise an error, instead of a warning, if ICA-AROMA does not produce sensible '
+            'output (all the components classified as signal or as noise)'
+        ),
+    )
 
 
 class _ICAConfoundsOutputSpec(TraitedSpec):
@@ -94,23 +101,37 @@ class ICAConfounds(SimpleInterface):
             aroma_features=self.inputs.aroma_features,
             skip_vols=self.inputs.skip_vols,
             newpath=runtime.cwd,
+            err_on_aroma_warn=self.inputs.err_on_aroma_warn,
         )
-
-        if self.inputs.err_on_aroma_warn and aroma_confounds is None:
-            raise RuntimeError('ICA-AROMA failed')
 
         self._results['aroma_confounds'] = aroma_confounds
         self._results['mixing'] = mixing
         return runtime
 
 
-def _get_ica_confounds(mixing, aroma_features, skip_vols, newpath=None):
+def _get_ica_confounds(mixing, aroma_features, skip_vols, newpath=None, err_on_aroma_warn=False):
     """Extract confounds from ICA-AROMA result directory.
 
     This function does the following:
 
     1. Add the number of non steady state volumes to the melodic mix file.
     2. Select motion ICs from the mixing matrix for new "confounds" file.
+
+    A classification with no noise components, or no signal components, is not
+    sensible ICA-AROMA output. It is logged as a warning, or raised as a
+    :obj:`RuntimeError` if ``err_on_aroma_warn`` is set, and otherwise the outputs are
+    written as follows.
+
+    * No noise components: there is nothing to regress out, so the confounds file has a
+      single ``intercept`` column, as a placeholder: ones on the steady-state volumes.
+    * No signal components: the ``aroma_motion_*`` columns are written as usual. The
+      ``aroma_orth_motion_*`` columns are the (z-scored) motion components orthogonalized
+      against the signal components; with no signal components, the space projected out
+      is empty (the projection onto it is zero), so they are the z-scored motion
+      components themselves.
+
+    In every case, the mixing matrix and the confounds get one row of zeros per
+    non-steady-state volume, at the start.
     """
     if newpath is None:
         newpath = os.getcwd()
@@ -128,6 +149,17 @@ def _get_ica_confounds(mixing, aroma_features, skip_vols, newpath=None):
     if n_comps != aroma_features_df.shape[0]:
         raise ValueError('Mixing matrix and AROMA features do not match')
 
+    if motion_ics.size == 0 or signal_ics.size == 0:
+        kind = 'noise' if signal_ics.size == 0 else 'signal'
+        message = (
+            f'ICA-AROMA classified all {n_comps} components as {kind}. '
+            'The classification is likely to be unreliable.'
+        )
+        if err_on_aroma_warn:
+            raise RuntimeError(message)
+
+        config.loggers.interface.warning(message)
+
     # Prepare output paths
     mixing_out = os.path.join(newpath, 'mixing.tsv')
     aroma_confounds = os.path.join(newpath, 'AROMAAggrCompAROMAConfounds.tsv')
@@ -139,33 +171,32 @@ def _get_ica_confounds(mixing, aroma_features, skip_vols, newpath=None):
         padded_mixing_arr = np.vstack([zeros, mixing_arr])
 
     # save mixing_arr
-    np.savetxt(mixing_out, padded_mixing_arr, delimiter='\t')
+    np.savetxt(mixing_out, padded_mixing_arr, delimiter='	')
 
-    # Return dummy list of ones if no noise components were found
+    # With no noise components, write a placeholder confounds file
     if motion_ics.size == 0:
-        config.loggers.interface.warning('No noise components were classified')
         # Write out confounds with single column (intercept) so there's something generated.
-        confounds_df = pd.DataFrame(
-            columns=['intercept'],
-            data=np.ones((padded_mixing_arr.shape[0], 1), dtype=int),
-        )
-        confounds_df.to_csv(aroma_confounds, sep='\t', index=False)
+        # Like every other column, it is zero on the non-steady-state volumes.
+        intercept = np.ones((padded_mixing_arr.shape[0], 1), dtype=int)
+        intercept[:skip_vols] = 0
+        confounds_df = pd.DataFrame(columns=['intercept'], data=intercept)
+        confounds_df.to_csv(aroma_confounds, sep='	', index=False)
         return aroma_confounds, mixing_out
-
-    # return dummy lists of zeros if no signal components were found
-    if signal_ics.size == 0:
-        raise Exception('No signal components were classified')
 
     # Select the mixing matrix columns corresponding to the motion ICs
     aggr_mixing_arr = mixing_arr[:, motion_ics]
-
-    # Regress the good components out of the bad time series to get "pure evil" regressors
-    signal_mixing_arr = mixing_arr[:, signal_ics]
     aggr_mixing_arr_z = stats.zscore(aggr_mixing_arr, axis=0)
-    signal_mixing_arr_z = stats.zscore(signal_mixing_arr, axis=0)
-    betas = np.linalg.lstsq(signal_mixing_arr_z, aggr_mixing_arr_z, rcond=None)[0]
-    pred_bad_timeseries = np.dot(signal_mixing_arr_z, betas)
-    orthaggr_mixing_arr = aggr_mixing_arr_z - pred_bad_timeseries
+
+    if signal_ics.size == 0:
+        # Orthogonalizing against no components leaves the motion components unchanged
+        orthaggr_mixing_arr = aggr_mixing_arr_z
+    else:
+        # Regress the good components out of the bad time series to get "pure evil" regressors
+        signal_mixing_arr = mixing_arr[:, signal_ics]
+        signal_mixing_arr_z = stats.zscore(signal_mixing_arr, axis=0)
+        betas = np.linalg.lstsq(signal_mixing_arr_z, aggr_mixing_arr_z, rcond=None)[0]
+        pred_bad_timeseries = np.dot(signal_mixing_arr_z, betas)
+        orthaggr_mixing_arr = aggr_mixing_arr_z - pred_bad_timeseries
 
     # pad confounds with rows of zeros corresponding to number of non steady-state volumes
     if skip_vols > 0:
@@ -183,7 +214,7 @@ def _get_ica_confounds(mixing, aroma_features, skip_vols, newpath=None):
         columns=[f'aroma_orth_motion_{x + 1:02d}' for x in motion_ics],
     )
     confounds_df = pd.concat([aggr_confounds_df, orthaggr_confounds_df], axis=1)
-    confounds_df.to_csv(aroma_confounds, sep='\t', index=None)
+    confounds_df.to_csv(aroma_confounds, sep='	', index=None)
 
     return aroma_confounds, mixing_out
 
