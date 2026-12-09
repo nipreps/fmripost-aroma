@@ -21,7 +21,8 @@ def feature_time_series(
     """Extract maximum motion parameter correlation scores from components.
 
     This function determines the maximum robust correlation of each component
-    time series with a model of 72 realignment parameters.
+    time series with a model of 36 regressors derived from the realignment parameters,
+    correlated both as is and squared (72 correlations per component).
 
     Parameters
     ----------
@@ -56,14 +57,16 @@ def feature_time_series(
                 'their derivatives (6), '
                 'the parameters and their derivatives time-shifted one TR forward (12), and '
                 'the parameters and their derivatives time-shifted one TR backward (12). '
-                'The correlations are performed on a series of 1000 permutations, '
-                'in which 90 percent of the volumes are selected from both the '
-                'component time series and the motion parameters. '
-                'The correlation is performed between each permuted component time series and '
-                'each permuted regressor in the motion parameter model, '
-                'as well as the squared versions of both. '
-                'The maximum correlation coefficient from each permutation is retained and these '
-                'correlation coefficients are averaged across permutations for the final metric.'
+                'The correlations are performed on a series of 1000 random subsets, '
+                'in each of which 90 percent of the volumes are selected, without replacement, '
+                'from both the component time series and the motion parameters. '
+                'The correlation is performed between each subset component time series and '
+                'each subset regressor in the motion parameter model, '
+                'as well as the squared versions of both (72 correlations). '
+                'Regressors that are constant within a subset (for example, a rotation that is '
+                'always zero, and its derivative) have no defined correlation and are ignored. '
+                'The maximum absolute correlation coefficient from each subset is retained and '
+                'these correlation coefficients are averaged across subsets for the final metric.'
             ),
             'Units': 'arbitrary',
         },
@@ -103,19 +106,43 @@ def feature_time_series(
         # Select a random subset of 90% of the dataset rows (*without* replacement)
         chosen_rows = rng.choice(n_volumes, size=n_rows_to_choose, replace=False)
 
-        # Combined correlations between RP and IC time-series, squared and non squared
-        correl_nonsquared = utils.cross_correlation(mixing[chosen_rows], rp_model[chosen_rows])
-        correl_squared = utils.cross_correlation(
-            mixing[chosen_rows] ** 2, rp_model[chosen_rows] ** 2
-        )
-        correl_both = np.hstack((correl_squared, correl_nonsquared))
+        # Combined correlations between RP and IC time-series, squared and non squared.
+        # A regressor (or component) that is constant over the chosen rows has zero variance,
+        # so its correlations are NaN; for example, a rotation that is always zero
+        # (and therefore its derivative and shifted copies).
+        with np.errstate(divide='ignore', invalid='ignore'):
+            correl_nonsquared = utils.cross_correlation(
+                mixing[chosen_rows],
+                rp_model[chosen_rows],
+            )
+            correl_squared = utils.cross_correlation(
+                mixing[chosen_rows] ** 2,
+                rp_model[chosen_rows] ** 2,
+            )
 
-        # Maximum absolute temporal correlation for every IC
-        max_correlations[i_split] = np.abs(correl_both).max(axis=1)
+        correl_both = np.abs(np.hstack((correl_squared, correl_nonsquared)))
+
+        # Maximum absolute temporal correlation for every IC, ignoring undefined (NaN)
+        # correlations so that one constant regressor does not make the maximum NaN.
+        has_correl = ~np.all(np.isnan(correl_both), axis=1)
+        max_correlations[i_split] = np.nan
+        max_correlations[i_split, has_correl] = np.nanmax(correl_both[has_correl], axis=1)
 
     # Feature score is the mean of the maximum correlation over all the random splits.
-    # Avoid propagating occasional nans that arise in artificial test cases
-    max_RP_corr = np.nanmean(max_correlations, axis=0)
+    # A split stays NaN only when a component has no defined correlation with any regressor
+    # (e.g., it is constant over the chosen rows), so such splits are skipped.
+    is_defined = ~np.all(np.isnan(max_correlations), axis=0)
+    max_RP_corr = np.full(n_components, np.nan)
+    max_RP_corr[is_defined] = np.nanmean(max_correlations[:, is_defined], axis=0)
+    if not np.all(is_defined):
+        undefined = np.flatnonzero(~is_defined) + 1
+        LGR.warning(
+            'The maximum motion parameter correlation (max_RP_corr) is undefined (NaN) for '
+            f'component(s) {", ".join(map(str, undefined))}, so the hyperplane criterion '
+            'cannot classify them. Check the motion parameters and the mixing matrix '
+            'for constant columns.'
+        )
+
     metric_df = pd.DataFrame(data=max_RP_corr, columns=['max_RP_corr'])
     return metric_df, metric_metadata
 
@@ -268,8 +295,12 @@ def feature_spatial(component_maps):
         },
     }
 
-    # Get the number of ICs
+    # Get the number of ICs. A single component may be stored as a 3D image,
+    # which is treated as one volume.
     components_img = nb.load(component_maps)
+    if components_img.ndim == 3:
+        components_img = image.concat_imgs([components_img])
+
     n_components = components_img.shape[3]
 
     csf_mask = image.resample_to_img(
@@ -286,7 +317,7 @@ def feature_spatial(component_maps):
     metric_df = pd.DataFrame(columns=['edge_fract', 'csf_fract'], data=np.zeros((n_components, 2)))
     for i_comp in range(n_components):
         # Extract IC from the merged melodic_IC_thr2MNI2mm file
-        component_img = image.index_img(component_maps, i_comp)
+        component_img = image.index_img(components_img, i_comp)
 
         # Change to absolute Z-values
         component_img = image.math_img('np.abs(img)', img=component_img)
