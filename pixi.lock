@@ -7473,6 +7473,7 @@ packages:
   - fmriprep @ git+https://github.com/nipreps/fmriprep.git@master
   - h5py
   - matplotlib>=3.10
+  - migas>=0.4.0
   - nibabel>=5.3
   - nilearn>=0.12.1
   - nipost[bids]>=0.2

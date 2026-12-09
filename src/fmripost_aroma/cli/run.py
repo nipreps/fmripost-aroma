@@ -75,7 +75,8 @@ def main():
         from fmripost_aroma.utils.telemetry import sentry_setup, setup_migas
 
         sentry_setup()
-        setup_migas(init_ping=True)
+        # migas_exit reports the exit status, so migas does not need to track the exit too
+        setup_migas(init_ping=True, exit_ping=False)
         atexit.register(migas_exit)
 
     # CRITICAL Save the config to a file. This is necessary because the execution graph
