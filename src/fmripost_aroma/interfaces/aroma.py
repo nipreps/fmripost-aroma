@@ -10,6 +10,7 @@ from nipype.interfaces.base import (
     File,
     SimpleInterface,
     TraitedSpec,
+    isdefined,
     traits,
 )
 
@@ -24,6 +25,12 @@ class _AROMAClassifierInputSpec(BaseInterfaceInputSpec):
     component_stats = File(exists=True, desc='melodic component statistics file')
     TR = traits.Float(desc='repetition time in seconds')
     skip_vols = traits.Int(desc='number of volumes to skip at the beginning of the timeseries')
+    seed = traits.Int(
+        desc=(
+            'seed for the random subsets of volumes used by the maximum motion parameter '
+            'correlation feature'
+        ),
+    )
 
 
 class _AROMAClassifierOutputSpec(TraitedSpec):
@@ -64,7 +71,12 @@ class AROMAClassifier(SimpleInterface):
         metric_metadata.update(spatial_metadata)
 
         config.loggers.interface.info('  - extracting the Maximum RP correlation feature')
-        ts_df, ts_metadata = features.feature_time_series(mixing, motion_params)
+        seed = self.inputs.seed if isdefined(self.inputs.seed) else None
+        ts_df, ts_metadata = features.feature_time_series(
+            mixing,
+            motion_params,
+            random_state=seed,
+        )
         features_df = pd.concat([features_df, ts_df], axis=1)
         metric_metadata.update(ts_metadata)
 
