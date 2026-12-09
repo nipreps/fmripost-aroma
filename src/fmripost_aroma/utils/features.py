@@ -13,7 +13,11 @@ from fmripost_aroma.utils import utils
 LGR = logging.getLogger(__name__)
 
 
-def feature_time_series(mixing: np.ndarray, motpars: np.ndarray):
+def feature_time_series(
+    mixing: np.ndarray,
+    motpars: np.ndarray,
+    random_state: int | np.random.Generator | None = None,
+):
     """Extract maximum motion parameter correlation scores from components.
 
     This function determines the maximum robust correlation of each component
@@ -27,6 +31,10 @@ def feature_time_series(mixing: np.ndarray, motpars: np.ndarray):
         Motion parameters are (time x 6), with the first three columns being
         rotation parameters (in radians) and the final three being translation
         parameters (in mm).
+    random_state : int, numpy.random.Generator, or None, optional
+        Seed or generator for drawing the random subsets of volumes.
+        The same seed gives the same feature scores.
+        If None, fresh entropy from the operating system is used.
 
     Returns
     -------
@@ -87,12 +95,13 @@ def feature_time_series(mixing: np.ndarray, motpars: np.ndarray):
     n_splits = 1000
     n_volumes, n_components = mixing.shape
     n_rows_to_choose = int(round(0.9 * n_volumes))
+    rng = np.random.default_rng(random_state)
 
     # Max correlations for multiple splits of the dataset (for a robust estimate)
     max_correlations = np.empty((n_splits, n_components))
     for i_split in range(n_splits):
         # Select a random subset of 90% of the dataset rows (*without* replacement)
-        chosen_rows = np.random.choice(a=range(n_volumes), size=n_rows_to_choose, replace=False)
+        chosen_rows = rng.choice(n_volumes, size=n_rows_to_choose, replace=False)
 
         # Combined correlations between RP and IC time-series, squared and non squared
         correl_nonsquared = utils.cross_correlation(mixing[chosen_rows], rp_model[chosen_rows])

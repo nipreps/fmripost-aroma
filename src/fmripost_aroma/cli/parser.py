@@ -224,7 +224,9 @@ def _build_parser(**kwargs):
         help=(
             'Seed for the random number generator used by FSL MELODIC. '
             'Setting this ensures reproducible ICA decomposition. '
-            'If not set, a time-based seed will be generated for reproducibility.'
+            'If not set, the seed is derived from --random-seed, if given, '
+            'or else generated from the current time, as FSL does. '
+            'The seed used is recorded in the ICA model JSON sidecar.'
         ),
     )
 
