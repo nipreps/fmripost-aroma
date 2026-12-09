@@ -111,7 +111,12 @@ def feature_time_series(mixing: np.ndarray, motpars: np.ndarray):
     return metric_df, metric_metadata
 
 
-def feature_frequency(mixing_fft: np.ndarray, TR: float, f_hp: float = 0.01):
+def feature_frequency(
+    mixing_fft: np.ndarray,
+    frequencies: np.ndarray,
+    TR: float,
+    f_hp: float = 0.01,
+):
     """Extract the high-frequency content feature scores.
 
     This function determines the frequency, as fraction of the Nyquist
@@ -121,12 +126,15 @@ def feature_frequency(mixing_fft: np.ndarray, TR: float, f_hp: float = 0.01):
     Parameters
     ----------
     mixing_fft : numpy.ndarray of shape (F, C)
-        Stored array is (frequency x component), with frequencies
-        ranging from 0 Hz to Nyquist frequency.
+        Power spectrum of the component time series (frequency x component),
+        as returned by :func:`fmripost_aroma.utils.utils.get_spectrum`.
+    frequencies : numpy.ndarray of shape (F,)
+        Frequency, in Hz, of each row of ``mixing_fft``.
     TR : float
         TR (in seconds) of the fMRI data
     f_hp: float, optional
         High-pass cutoff frequency in spectrum computations.
+        Only frequencies above this value are used.
 
     Returns
     -------
@@ -137,17 +145,32 @@ def feature_frequency(mixing_fft: np.ndarray, TR: float, f_hp: float = 0.01):
         If the ``metric_metadata`` input was None, then None will be returned.
         Otherwise, this will be a dictionary containing existing information,
         as well as new metadata for the ``HFC`` metric.
+
+    Notes
+    -----
+    The original ICA-AROMA labels row k (1-based) of MELODIC's ``melodic_FTmix``
+    as ``k * Nyquist / F``. That is correct for ``melodic_FTmix``, which has no
+    0 Hz row, but not for a spectrum that includes it, so the frequencies are
+    passed in explicitly here.
     """
     metric_metadata = {
         'HFC': {
             'LongName': 'High-frequency content',
             'Description': (
-                'The proportion of the power spectrum for each component that falls above '
-                f'{f_hp} Hz.'
+                'The frequency at which the cumulative power spectrum of each component, '
+                f'restricted to frequencies above {f_hp} Hz, reaches half of its total, '
+                f'rescaled so that {f_hp} Hz is 0 and the Nyquist frequency is 1.'
             ),
             'Units': 'arbitrary',
         },
     }
+
+    frequencies = np.asarray(frequencies)
+    if frequencies.shape != (mixing_fft.shape[0],):
+        raise ValueError(
+            f'Number of frequencies ({frequencies.shape}) does not match '
+            f'number of rows in mixing_fft ({mixing_fft.shape[0]}).'
+        )
 
     # Determine sample frequency
     Fs = 1 / TR
@@ -155,16 +178,10 @@ def feature_frequency(mixing_fft: np.ndarray, TR: float, f_hp: float = 0.01):
     # Determine Nyquist-frequency
     Ny = Fs / 2
 
-    n_frequencies = mixing_fft.shape[0]
-
-    # Determine which frequencies are associated with every row in the
-    # melodic_FTmix file (assuming the rows range from 0Hz to Nyquist)
-    frequencies = Ny * np.arange(1, n_frequencies + 1) / n_frequencies
-
-    # Only include frequencies higher than f_hp Hz
-    included_freqs_idx = np.squeeze(np.array(np.where(frequencies > f_hp)))
-    mixing_fft = mixing_fft[included_freqs_idx, :]
-    frequencies = frequencies[included_freqs_idx]
+    # Only include frequencies higher than f_hp Hz (this also drops the 0 Hz row)
+    included_freqs = frequencies > f_hp
+    mixing_fft = mixing_fft[included_freqs, :]
+    frequencies = frequencies[included_freqs]
 
     # Set frequency range to [0-1]
     frequencies_normalized = (frequencies - f_hp) / (Ny - f_hp)
