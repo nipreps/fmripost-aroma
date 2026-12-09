@@ -314,3 +314,57 @@ def test_space_slug():
     plan = SpacePlan('MNIPediatricAsym', {'cohort': '1', 'res': '2'}, 'collect', 'template')
     assert _space_slug(plan) == 'MNIPediatricAsym_cohort_1_res_2'
     assert _space_slug(SpacePlan('T1w', {}, 'collect', 'anat')) == 'T1w'
+
+
+def _two_task_dataset(root, *, preprocessed):
+    """Write one subject with a rest run and an nback run."""
+    import json
+
+    from niworkflows.utils.testing import generate_bids_skeleton
+
+    if preprocessed:
+        extra = {
+            'space': 'MNI152NLin6Asym',
+            'res': '2',
+            'desc': 'preproc',
+            'suffix': 'bold',
+        }
+    else:
+        extra = {'suffix': 'bold'}
+
+    layout = {'01': {'func': [{'task': task, **extra} for task in ('rest', 'nback')]}}
+    generate_bids_skeleton(str(root), json.loads(json.dumps(layout)))
+
+
+@pytest.mark.parametrize('raw', [False, True], ids=['derivatives-only', 'raw+derivatives'])
+@pytest.mark.parametrize(
+    ('task_id', 'bids_filters', 'expected'),
+    [
+        (None, None, ['nback', 'rest']),
+        ('rest', None, ['rest']),
+        (None, {'task': 'nback'}, ['nback']),
+        # --task-id wins over a conflicting --bids-filter-file task
+        ('rest', {'task': 'nback'}, ['rest']),
+    ],
+)
+def test_collect_bold_files_task_id(tmp_path, raw, task_id, bids_filters, expected):
+    """``--task-id`` restricts the runs collected, in both workflow modes."""
+    from bids.layout import BIDSLayout, parse_file_entities
+
+    from fmripost_aroma.utils.docs import mock_config as aroma_mock_config
+    from fmripost_aroma.workflows.base import collect_bold_files
+
+    root = tmp_path / 'data'
+    # In raw+derivatives mode, the runs come from the raw dataset
+    _two_task_dataset(root, preprocessed=not raw)
+
+    with aroma_mock_config():
+        config.execution.bids_dir = root
+        config.execution.layout = BIDSLayout(root, validate=False)
+        config.execution.derivatives = {'fmriprep': tmp_path / 'fmriprep'} if raw else {}
+        config.execution.task_id = task_id
+        config.execution.bids_filters = bids_filters
+        bold_files = collect_bold_files('01')
+
+    tasks = sorted(parse_file_entities(bold_file)['task'] for bold_file in bold_files)
+    assert tasks == expected

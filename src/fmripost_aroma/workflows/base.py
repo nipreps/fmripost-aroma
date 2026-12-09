@@ -144,7 +144,6 @@ def init_single_subject_wf(subject_id: str):
 
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
     from fmripost_aroma.interfaces.reportlets import AboutSummary, SubjectSummary
-    from fmripost_aroma.utils.collect import collect_runs
 
     spaces = config.workflow.spaces
 
@@ -177,30 +176,7 @@ It is released under the [CC0]\
 ### References
 
 """
-    entities = {**(config.execution.bids_filters or {}), 'subject': subject_id}
-
-    if config.execution.derivatives:
-        # Raw dataset + derivatives dataset: one run per raw BOLD series
-        config.loggers.workflow.info('Raw+derivatives workflow mode enabled')
-        bold_files = config.execution.layout.get(
-            return_type='file',
-            **{
-                **entities,
-                'datatype': 'func',
-                'echo': None,
-                'part': ['mag', None],
-                'suffix': 'bold',
-                'extension': ['.nii.gz', '.nii'],
-            },
-        )
-    else:
-        # Derivatives dataset only: one run per BOLD series in the processing space
-        config.loggers.workflow.info('Derivatives-only workflow mode enabled')
-        bold_files = collect_runs(
-            subject_id,
-            fmriprep_dir=config.execution.bids_dir,
-            filters=entities,
-        )
+    bold_files = collect_bold_files(subject_id)
 
     # Make sure we always go through these two checks
     if not bold_files:
@@ -281,6 +257,60 @@ Functional data postprocessing
         workflow.add_nodes([single_run_wf])
 
     return clean_datasinks(workflow)
+
+
+def bold_filters(subject_id: str) -> dict:
+    """Build the BIDS filters that select a subject's BOLD runs.
+
+    ``--bids-filter-file`` filters are combined with the subject and, when given,
+    ``--task-id``. If both set the task, ``--task-id`` wins, so the command line
+    can narrow a shared filter file without editing it.
+    """
+    filters = {**(config.execution.bids_filters or {}), 'subject': subject_id}
+    task_id = config.execution.task_id
+    if task_id:
+        if filters.get('task') not in (None, task_id):
+            config.loggers.workflow.warning(
+                f'--task-id {task_id!r} overrides the task filter in --bids-filter-file '
+                f'({filters["task"]!r}).'
+            )
+
+        filters['task'] = task_id
+
+    return filters
+
+
+def collect_bold_files(subject_id: str) -> list[str]:
+    """List the BOLD runs of a subject to postprocess.
+
+    In raw+derivatives mode (``--derivatives``), there is one run per raw BOLD series.
+    In derivatives-only mode, there is one run per preprocessed BOLD series in the
+    processing space. Both are restricted by :func:`bold_filters`.
+    """
+    from fmripost_aroma.utils.collect import collect_runs
+
+    filters = bold_filters(subject_id)
+
+    if config.execution.derivatives:
+        config.loggers.workflow.info('Raw+derivatives workflow mode enabled')
+        return config.execution.layout.get(
+            return_type='file',
+            **{
+                **filters,
+                'datatype': 'func',
+                'echo': None,
+                'part': ['mag', None],
+                'suffix': 'bold',
+                'extension': ['.nii.gz', '.nii'],
+            },
+        )
+
+    config.loggers.workflow.info('Derivatives-only workflow mode enabled')
+    return collect_runs(
+        subject_id,
+        fmriprep_dir=config.execution.bids_dir,
+        filters=filters,
+    )
 
 
 def init_single_run_wf(bold_file):
