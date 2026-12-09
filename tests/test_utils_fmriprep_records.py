@@ -268,6 +268,33 @@ def test_fieldmap_estimator_methods_by_sources(monkeypatch, raw_sources, expecte
     assert methods == {'auto00003': expected}
 
 
+def test_fieldmap_estimator_methods_unserializes_query_filters(monkeypatch):
+    from bids.layout import Query
+
+    calls = _fake_estimators(monkeypatch, ESTIMATORS)
+    configs = {
+        'a': {
+            'execution': {
+                'bids_filters': {
+                    'fmap': {'acquisition': '<Query.NONE: 1>', 'run': ['<Query.REQUIRED: 2>', 1]},
+                },
+            },
+        },
+    }
+    records.fieldmap_estimator_methods(
+        None,
+        'bold.nii.gz',
+        '01',
+        None,
+        configs,
+        fmap_id='x',
+        raw_sources=[],
+    )
+    assert calls[0]['filters'] == {'acquisition': Query.NONE, 'run': [Query.ANY, 1]}
+    # The configuration itself is left as read
+    assert configs['a']['execution']['bids_filters']['fmap']['acquisition'] == '<Query.NONE: 1>'
+
+
 @pytest.mark.parametrize('raw_sources', [[], ['sub-01/fmap/sub-01_phasediff.nii.gz']])
 def test_fieldmap_estimator_methods_no_match(monkeypatch, raw_sources):
     _fake_estimators(monkeypatch, ESTIMATORS)

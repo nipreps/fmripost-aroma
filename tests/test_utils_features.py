@@ -1,9 +1,13 @@
-"""Tests for the high-frequency content (HFC) feature and its power spectrum."""
+"""Tests for the ICA-AROMA classification features."""
 
+import logging
+
+import nibabel as nb
 import numpy as np
+import pandas as pd
 import pytest
 
-from fmripost_aroma.utils.features import feature_frequency
+from fmripost_aroma.utils.features import feature_frequency, feature_spatial, feature_time_series
 from fmripost_aroma.utils.utils import get_spectrum
 
 
@@ -124,3 +128,107 @@ def test_feature_frequency_shape_mismatch():
     """Frequencies must match the rows of the spectrum."""
     with pytest.raises(ValueError, match='does not match'):
         feature_frequency(np.ones((5, 2)), np.arange(4), 2.0)
+
+
+def _motion_and_mixing(n_vols=60, n_components=3, seed=0):
+    """Random motion parameters and a mixing matrix that partly follows them."""
+    rng = np.random.default_rng(seed)
+    motpars = np.cumsum(rng.standard_normal((n_vols, 6)), axis=0) * 0.01
+    mixing = rng.standard_normal((n_vols, n_components))
+    mixing[:, 0] += motpars[:, 3] * 50
+    return motpars, mixing
+
+
+def _reference_max_rp_corr(mixing, motpars, seed, n_splits=1000):
+    """``max_RP_corr`` computed from only the RP-model columns that vary over each subset."""
+    rp_der = np.vstack((np.zeros(6), np.diff(motpars, axis=0)))
+    rp12 = np.hstack((motpars, rp_der))
+    rp12_fw = np.vstack((np.zeros(12), rp12[:-1]))
+    rp12_bw = np.vstack((rp12[1:], np.zeros(12)))
+    rp_model = np.hstack((rp12, rp12_fw, rp12_bw))
+
+    n_vols = mixing.shape[0]
+    rng = np.random.default_rng(seed)
+    max_corrs = []
+    for _ in range(n_splits):
+        rows = rng.choice(n_vols, size=int(round(0.9 * n_vols)), replace=False)
+        corrs = []
+        pairs = (
+            (mixing[rows] ** 2, rp_model[rows] ** 2),
+            (mixing[rows], rp_model[rows]),
+        )
+        for mix, model in pairs:
+            model = model[:, np.ptp(model, axis=0) > 0]
+            corrs.append(np.corrcoef(mix.T, model.T)[: mix.shape[1], mix.shape[1] :])
+
+        max_corrs.append(np.abs(np.hstack(corrs)).max(axis=1))
+
+    return np.mean(max_corrs, axis=0)
+
+
+def test_feature_time_series_ignores_constant_regressor(caplog):
+    """A rotation that is always zero is ignored instead of making max_RP_corr NaN."""
+    motpars, mixing = _motion_and_mixing()
+    motpars[:, 0] = 0
+
+    ts_df, metadata = feature_time_series(mixing, motpars, random_state=42)
+
+    max_rp_corr = ts_df['max_RP_corr'].to_numpy()
+    assert np.all(np.isfinite(max_rp_corr))
+    np.testing.assert_allclose(max_rp_corr, _reference_max_rp_corr(mixing, motpars, seed=42))
+    assert 'undefined' not in caplog.text
+    assert '36 regressors' in metadata['max_RP_corr']['Description']
+
+
+def test_feature_time_series_matches_reference_without_constant_columns():
+    """With no constant regressors, the result matches the plain reference computation."""
+    motpars, mixing = _motion_and_mixing(seed=1)
+
+    ts_df, _ = feature_time_series(mixing, motpars, random_state=7)
+
+    np.testing.assert_allclose(
+        ts_df['max_RP_corr'].to_numpy(),
+        _reference_max_rp_corr(mixing, motpars, seed=7),
+    )
+
+
+def test_feature_time_series_warns_on_undefined_component(caplog):
+    """A component with no defined correlation stays NaN, with a warning."""
+    motpars, mixing = _motion_and_mixing()
+    mixing[:, 1] = 0
+
+    with caplog.at_level(logging.WARNING, logger='fmripost_aroma.utils.features'):
+        ts_df, _ = feature_time_series(mixing, motpars, random_state=0)
+
+    max_rp_corr = ts_df['max_RP_corr'].to_numpy()
+    assert np.isnan(max_rp_corr[1])
+    assert np.all(np.isfinite(max_rp_corr[[0, 2]]))
+    assert 'component(s) 2' in caplog.text
+
+
+def _component_maps_img(n_components, seed=0):
+    """Small component maps on a coarse MNI-like grid."""
+    rng = np.random.default_rng(seed)
+    affine = np.diag([8.0, 8.0, 8.0, 1.0])
+    affine[:3, 3] = [-90, -126, -72]
+    shape = (23, 28, 23)
+    if n_components is not None:
+        shape += (n_components,)
+
+    data = rng.standard_normal(shape).astype(np.float32)
+    data[np.abs(data) < 1] = 0
+    return nb.Nifti1Image(data, affine)
+
+
+def test_feature_spatial_3d_map_is_one_component(tmp_path):
+    """A 3D component map gives the same features as the same map stored as 4D."""
+    img_3d = _component_maps_img(None)
+    img_4d = nb.Nifti1Image(img_3d.get_fdata()[..., None], img_3d.affine)
+    nb.save(img_3d, tmp_path / 'maps3d.nii.gz')
+    nb.save(img_4d, tmp_path / 'maps4d.nii.gz')
+
+    df_3d, _ = feature_spatial(str(tmp_path / 'maps3d.nii.gz'))
+    df_4d, _ = feature_spatial(str(tmp_path / 'maps4d.nii.gz'))
+
+    assert df_3d.shape == (1, 2)
+    pd.testing.assert_frame_equal(df_3d, df_4d)

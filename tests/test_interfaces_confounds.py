@@ -81,7 +81,10 @@ def test_all_noise_writes_confounds(tmp_path, monkeypatch, mixing_file, warnings
 
 
 def test_all_signal_writes_confounds(tmp_path, monkeypatch, mixing_file, warnings):
-    """With every component signal, the confounds are a placeholder intercept."""
+    """With every component signal, the confounds are a placeholder intercept.
+
+    As in every other case, the non-steady-state volumes get rows of zeros.
+    """
     features = _features_file(tmp_path, ['accepted'] * N_COMPONENTS)
     outputs = _run_confounds(tmp_path / 'work', monkeypatch, mixing_file, features).outputs
 
@@ -92,7 +95,8 @@ def test_all_signal_writes_confounds(tmp_path, monkeypatch, mixing_file, warning
     confounds = pd.read_table(outputs.aroma_confounds)
     assert list(confounds.columns) == ['intercept']
     assert confounds.shape == (N_VOLUMES, 1)
-    assert np.all(confounds['intercept'] == 1)
+    assert np.all(confounds['intercept'][:SKIP] == 0)
+    assert np.all(confounds['intercept'][SKIP:] == 1)
 
     assert len(warnings) == 1
     assert f'all {N_COMPONENTS} components as signal' in warnings[0]
