@@ -148,6 +148,9 @@ fsl-susan = ">=2111.0"
 git-annex = { version = "*", build = "alldep*" }
 graphviz = ">=12.2"
 nodejs = ">=20"
+# Renders the citation boilerplate (CITATION.md/.bib) to HTML and LaTeX for the
+# report; --citeproc needs pandoc >=2.11
+pandoc = ">=3"
 # Installed from conda; keep in sync with project.dependencies so the min
 # environment can resolve with lowest-direct
 h5py = "*"
