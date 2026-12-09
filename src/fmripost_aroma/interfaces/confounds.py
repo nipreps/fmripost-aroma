@@ -123,7 +123,7 @@ def _get_ica_confounds(mixing, aroma_features, skip_vols, newpath=None, err_on_a
     written as follows.
 
     * No noise components: there is nothing to regress out, so the confounds file has a
-      single ``intercept`` column of ones, as a placeholder.
+      single ``intercept`` column, as a placeholder: ones on the steady-state volumes.
     * No signal components: the ``aroma_motion_*`` columns are written as usual. The
       ``aroma_orth_motion_*`` columns are the (z-scored) motion components orthogonalized
       against the signal components; with no signal components, the space projected out
@@ -176,10 +176,10 @@ def _get_ica_confounds(mixing, aroma_features, skip_vols, newpath=None, err_on_a
     # With no noise components, write a placeholder confounds file
     if motion_ics.size == 0:
         # Write out confounds with single column (intercept) so there's something generated.
-        confounds_df = pd.DataFrame(
-            columns=['intercept'],
-            data=np.ones((padded_mixing_arr.shape[0], 1), dtype=int),
-        )
+        # Like every other column, it is zero on the non-steady-state volumes.
+        intercept = np.ones((padded_mixing_arr.shape[0], 1), dtype=int)
+        intercept[:skip_vols] = 0
+        confounds_df = pd.DataFrame(columns=['intercept'], data=intercept)
         confounds_df.to_csv(aroma_confounds, sep='	', index=False)
         return aroma_confounds, mixing_out
 

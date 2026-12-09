@@ -256,9 +256,10 @@ def init_carpetplot_wf(
                 ('trans_x', 'mm', 'x'),
                 ('trans_y', 'mm', 'y'),
                 ('trans_z', 'mm', 'z'),
-                ('rot_x', 'deg', 'pitch'),
-                ('rot_y', 'deg', 'roll'),
-                ('rot_z', 'deg', 'yaw'),
+                # fMRIPrep's rotations are in radians, and are plotted as they are
+                ('rot_x', 'rad', 'pitch'),
+                ('rot_y', 'rad', 'roll'),
+                ('rot_z', 'rad', 'yaw'),
                 ('framewise_displacement', 'mm', 'FD'),
             ],
         ),
