@@ -181,6 +181,7 @@ def plan_run(
     spaces: Iterable[tuple[str, dict]],
     *,
     has_raw_bold: bool,
+    multi_echo: bool = False,
     force_resample: bool = False,
 ) -> RunPlan:
     """Decide, for each output space, whether to collect or generate the run's BOLD series.
@@ -208,6 +209,10 @@ def plan_run(
         Requested output spaces, as ``(space, spec)`` pairs.
     has_raw_bold
         Whether the raw BOLD series is available.
+    multi_echo
+        Whether the run is multi-echo. Its spaces cannot be generated, because
+        fMRIPost-AROMA does not combine echoes: they must be collected from fMRIPrep's
+        optimally combined outputs.
     force_resample
         Generate every space, even those fMRIPrep wrote.
 
@@ -247,7 +252,14 @@ def plan_run(
             )
             continue
 
-        missing = _missing_for_generation(run_inputs, space, spec, kind, has_raw_bold)
+        missing = _missing_for_generation(
+            run_inputs,
+            space,
+            spec,
+            kind,
+            has_raw_bold,
+            multi_echo,
+        )
         if missing:
             failures.append((key, missing))
             continue
@@ -286,9 +298,14 @@ def _missing_for_generation(
     spec: dict,
     kind: str,
     has_raw_bold: bool,
+    multi_echo: bool = False,
 ) -> list[str]:
     required = [
         ('raw BOLD series', has_raw_bold),
+        (
+            "single-echo raw BOLD series (multi-echo runs need fMRIPrep's combined outputs)",
+            not multi_echo,
+        ),
         ('head-motion transforms', run_inputs.hmc),
         ('boldref-space brain mask', run_inputs.bold_mask),
     ]

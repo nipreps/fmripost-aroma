@@ -43,10 +43,12 @@ func:
           suffix: mask
           extension: [.nii.gz, .nii]
     # Sidecars of every preprocessed BOLD series of the run, in any space,
-    # which record whether fMRIPrep applied slice-timing correction
+    # which record whether fMRIPrep applied slice-timing correction. The single echoes
+    # of a multi-echo run (--me-output-echos) are not the series fMRIPost-AROMA uses.
     preproc_sidecars:
       entities:
         - datatype: func
+          echo: null
           desc: preproc
           suffix: bold
           extension: .json
