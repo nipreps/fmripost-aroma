@@ -217,14 +217,16 @@ def _build_parser(**kwargs):
     )
     g_aroma.add_argument(
         '--melodic-seed',
-        dest='melodic_seed',
+        dest='_melodic_seed',
         action='store',
         type=int,
         default=None,
         help=(
             'Seed for the random number generator used by FSL MELODIC. '
             'Setting this ensures reproducible ICA decomposition. '
-            'If not set, a time-based seed will be generated for reproducibility.'
+            'If not set, the seed is derived from --random-seed, if given, '
+            'or else generated from the current time, as FSL does. '
+            'The seed used is recorded in the ICA model JSON sidecar.'
         ),
     )
 

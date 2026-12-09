@@ -9,6 +9,7 @@ from fmripost_aroma.utils.collect import RunInputs
 from fmripost_aroma.utils.planning import (
     RunPlan,
     compute_tzero,
+    newest_fmriprep_configs,
     plan_run,
     resolve_dummy_scans,
     resolve_jacobian,
@@ -345,6 +346,36 @@ def test_select_configs_keeps_every_match():
         'sub-01/ses-multi+ab12/log/2/fmriprep.toml',
         'sub-01/ses-pre/log/1/fmriprep.toml',
     ]
+
+
+def test_newest_configs_by_log_folder_and_run_uuid():
+    configs = {
+        # Windows paths, ordered by the log folder name
+        'sub-01\\log\\20250101-000000_a\\fmriprep.toml': {'workflow': {'dummy_scans': 2}},
+        'sub-01\\log\\20260101-000000_b\\fmriprep.toml': {'workflow': {'dummy_scans': 3}},
+        # execution.run_uuid takes precedence over the folder name
+        'copied/fmriprep.toml': {
+            'execution': {'run_uuid': '20240101-000000_c'},
+            'workflow': {'dummy_scans': 4},
+        },
+    }
+    with pytest.warns(UserWarning, match='20250101-000000_a.*copied'):
+        newest = newest_fmriprep_configs(configs)
+
+    assert list(newest) == ['sub-01\\log\\20260101-000000_b\\fmriprep.toml']
+
+
+def test_newest_configs_keeps_ties_and_unordered():
+    tied = {
+        'sub-01/log/20260101-000000_a/fmriprep.toml': _pg('sub-01_ses-pre'),
+        'sub-01/ses-pre/log/20260101-000000_a/fmriprep.toml': _pg('sub-01_ses-pre'),
+        'sub-01/log/20250101-000000_b/fmriprep.toml': _pg('sub-01_ses-pre'),
+    }
+    assert sorted(newest_fmriprep_configs(tied)) == sorted(list(tied)[:2])
+
+    # Without a start time for every configuration, they cannot be ordered
+    unordered = {**tied, 'sub-01/log/custom/fmriprep.toml': _pg('sub-01_ses-pre')}
+    assert newest_fmriprep_configs(unordered) == unordered
 
 
 RUN = {'subject': '01', 'session': 'pre', 'task': 'rest', 'acquisition': 'mb', 'run': 2}
