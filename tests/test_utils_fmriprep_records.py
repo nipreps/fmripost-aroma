@@ -114,6 +114,36 @@ def test_find_fmriprep_configs_skips_runs_without_bold(tmp_path, section, key):
     assert resolve_dummy_scans(fmriprep_configs=configs).count == 3
 
 
+def test_find_fmriprep_configs_prefers_newest_rerun(tmp_path):
+    """A re-run with different settings overwrote the outputs; its record wins."""
+    from fmripost_aroma.utils.planning import resolve_dummy_scans
+
+    fmriprep = tmp_path / 'fmriprep'
+    newest = fmriprep / 'sub-01/log/20260101-000000_bbb/fmriprep.toml'
+    older = fmriprep / 'sub-01/log/20250101-000000_aaa/fmriprep.toml'
+    _write_toml(older, ['sub-01'], dummy_scans=2)
+    _write_toml(newest, ['sub-01'], dummy_scans=3)
+
+    with pytest.warns(UserWarning, match='20250101-000000_aaa'):
+        configs = records.find_fmriprep_configs([fmriprep], {'subject': '01', 'task': 'rest'})
+
+    assert list(configs) == [str(newest)]
+    assert resolve_dummy_scans(fmriprep_configs=configs).count == 3
+
+
+def test_find_fmriprep_configs_rerun_same_settings(tmp_path, recwarn):
+    """Re-runs with the same settings need no warning."""
+    fmriprep = tmp_path / 'fmriprep'
+    newest = fmriprep / 'sub-01/log/20260101-000000_bbb/fmriprep.toml'
+    older = fmriprep / 'sub-01/log/20250101-000000_aaa/fmriprep.toml'
+    _write_toml(older, ['sub-01'], dummy_scans=3)
+    _write_toml(newest, ['sub-01'], dummy_scans=3)
+
+    configs = records.find_fmriprep_configs([fmriprep], {'subject': '01', 'task': 'rest'})
+    assert list(configs) == [str(newest)]
+    assert not [warning for warning in recwarn if 'more than once' in str(warning.message)]
+
+
 def test_load_sidecars(tmp_path):
     sidecar = tmp_path / 'bold.json'
     sidecar.write_text(json.dumps({'SliceTimingCorrected': True, 'StartTime': 0.75}))
