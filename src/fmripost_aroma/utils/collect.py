@@ -225,7 +225,8 @@ def collect_run(
     fmriprep_dirs
         fMRIPrep derivatives datasets, searched in order. Each item of
         :class:`RunInputs` may come from any of them, but finding different
-        files for the same item in two datasets is an error.
+        files for the same item in two datasets is an error. Sidecars of
+        preprocessed BOLD series are combined from all of them.
     references
         Output references as ``(space, spec)`` pairs, e.g.,
         ``('MNI152NLin6Asym', {'res': '2'})``. The processing space
@@ -517,11 +518,23 @@ def _sessions(fmriprep_dir: Path, subject: str) -> list[str]:
 
 
 def _merge(merged: dict, found: dict, fmriprep_dir: Path) -> dict:
-    """Merge the items found in one dataset into those found in earlier ones."""
+    """Merge the items found in one dataset into those found in earlier ones.
+
+    Single files (e.g., ``hmc``, ``confounds``) must be the same file in every dataset
+    that has them, since nothing says which of two would be right. Items keyed by
+    output reference, template, or role are merged per key, under the same rule.
+    ``preproc_sidecars`` are combined, in dataset order: each dataset holds the
+    sidecars of the spaces it resampled to, and
+    :func:`~fmripost_aroma.utils.planning.resolve_stc` requires them all to agree.
+    """
     out = dict(merged)
     for key, value in found.items():
         if key not in out:
             out[key] = value
+            continue
+
+        if key == 'preproc_sidecars':
+            out[key] = tuple(dict.fromkeys([*out[key], *value]))
             continue
 
         if isinstance(value, dict) and key in ('preproc', 'anat2std', 'anat', 'boldrefs'):
