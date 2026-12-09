@@ -366,3 +366,32 @@ def test_config_file_end_to_end(tmp_path, restore_config):
     config.workflow.err_on_warn = False
     config.load(config_file, init=('execution',))
     _check()
+
+
+def test_raw_derivatives_validation_no_t1w(tmp_path, restore_config, monkeypatch):
+    """Raw+derivatives mode does not require a T1w in the raw dataset.
+
+    Anatomical inputs come from the derivatives, so ``NO_T1W`` must not be an error
+    in the BIDS validator configuration that ``parse_args`` passes on.
+    """
+    import json
+    import subprocess
+    from pathlib import Path
+
+    fmriprep_dir = tmp_path / 'fmriprep'
+    fmriprep_dir.mkdir()
+    (fmriprep_dir / 'dataset_description.json').write_text(
+        json.dumps({'Name': 'fMRIPrep', 'BIDSVersion': '1.9.0', 'DatasetType': 'derivative'}),
+    )
+
+    validator_configs = []
+
+    def _check_call(cmd, *args, **kwargs):
+        # The validator configuration is a temporary file, so read it while it exists
+        validator_configs.append(json.loads(Path(cmd[cmd.index('-c') + 1]).read_text()))
+        return 0
+
+    monkeypatch.setattr(subprocess, 'check_call', _check_call)
+    _config_parse(tmp_path, '-d', f'fmriprep={fmriprep_dir}')
+    assert len(validator_configs) == 1
+    assert 'NO_T1W' not in validator_configs[0]['error']
