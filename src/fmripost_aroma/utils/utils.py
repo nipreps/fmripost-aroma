@@ -425,7 +425,11 @@ def get_spectrum(data: np.array, tr: float):
 
     n_samples = data.shape[0] + (data.shape[0] % 2)
     power_spectrum = np.abs(np.fft.rfft(data, n=n_samples, axis=0)) ** 2
-    freqs = np.fft.rfftfreq(n_samples, tr)
+    # Same values as np.fft.rfftfreq(n_samples, tr), but computed in the same order as
+    # ICA-AROMA (Nyquist * k / F), so a bin at exactly f_hp rounds the same way
+    nyquist = (1 / tr) / 2
+    n_freqs = n_samples // 2
+    freqs = nyquist * np.arange(n_freqs + 1) / n_freqs
     return power_spectrum, freqs
 
 

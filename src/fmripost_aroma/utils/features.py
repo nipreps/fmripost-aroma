@@ -158,7 +158,7 @@ def feature_frequency(
             'LongName': 'High-frequency content',
             'Description': (
                 'The frequency at which the cumulative power spectrum of each component, '
-                f'restricted to frequencies above {f_hp} Hz, reaches half of its total, '
+                f'restricted to frequencies above {f_hp} Hz, is closest to half of its total, '
                 f'rescaled so that {f_hp} Hz is 0 and the Nyquist frequency is 1.'
             ),
             'Units': 'arbitrary',

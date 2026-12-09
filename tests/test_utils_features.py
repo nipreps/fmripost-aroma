@@ -96,6 +96,30 @@ def test_feature_frequency_matches_reference_aroma(n_vols, tr):
     np.testing.assert_allclose(hfc_df['HFC'].to_numpy(), expected)
 
 
+@pytest.mark.parametrize(('n_vols', 'tr'), [(60, 5.0), (120, 2.5), (240, 2.5)])
+def test_feature_frequency_matches_reference_aroma_at_f_hp_bin(n_vols, tr):
+    """A bin at exactly 0.01 Hz is included or excluded just as in ICA-AROMA.
+
+    With these settings ``rfftfreq`` gives exactly 0.01 for one bin, but ICA-AROMA's
+    ``Nyquist * k / F`` rounds it to slightly above 0.01, so ICA-AROMA keeps it.
+    """
+    n_freqs = n_vols // 2
+    ref_freqs = (1 / tr) / 2 * np.arange(1, n_freqs + 1) / n_freqs
+    assert not np.array_equal(np.fft.rfftfreq(n_vols, tr)[1:] > 0.01, ref_freqs > 0.01)
+
+    # All power in the 0.01 Hz bin and one higher bin, so including it moves HFC
+    k_hp = int(round(0.01 * n_vols * tr))
+    time = np.arange(n_vols)
+    mixing = np.cos(2 * np.pi * k_hp * time / n_vols) + np.cos(2 * np.pi * 10 * time / n_vols)
+    mixing = mixing[:, None]
+
+    power, freqs = get_spectrum(mixing, tr)
+    hfc_df, _ = feature_frequency(power, freqs, tr)
+
+    expected = _reference_hfc(_melodic_ftmix(mixing), tr)
+    np.testing.assert_allclose(hfc_df['HFC'].to_numpy(), expected)
+
+
 def test_feature_frequency_shape_mismatch():
     """Frequencies must match the rows of the spectrum."""
     with pytest.raises(ValueError, match='does not match'):
