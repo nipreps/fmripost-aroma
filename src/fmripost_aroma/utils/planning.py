@@ -382,6 +382,10 @@ def select_fmriprep_configs(
     Configurations without ``processing_groups`` (older fMRIPrep) match on
     ``execution.participant_label`` and ``execution.session_label`` instead.
 
+    Configurations of runs that processed no BOLD data (``workflow.anat_only`` or
+    ``execution.boilerplate_only``) are dropped: their functional settings, such as
+    ``workflow.dummy_scans``, were never applied.
+
     With ``entities``, configurations whose ``execution.task_id`` or BOLD
     ``execution.bids_filters`` exclude the run are dropped too. Filters that cannot be
     evaluated here (PyBIDS ``Query`` values, or entities that do not identify a run)
@@ -425,14 +429,30 @@ def select_fmriprep_configs(
     ['run1']
     >>> sorted(select_fmriprep_configs(configs, '01', None, entities={'task': 'rest', 'run': 2}))
     ['rest']
+    >>> execution = {'processing_groups': ['sub-01']}
+    >>> configs = {
+    ...     'anat': {'execution': execution, 'workflow': {'anat_only': True}},
+    ...     'func': {'execution': execution, 'workflow': {'anat_only': False}},
+    ... }
+    >>> sorted(select_fmriprep_configs(configs, '01', None))
+    ['func']
 
     """
     return {
         label: config
         for label, config in configs.items()
-        if _config_matches(config, subject, session)
+        if _config_processed_bold(config)
+        and _config_matches(config, subject, session)
         and (entities is None or _config_covers_run(config, entities))
     }
+
+
+def _config_processed_bold(config: Mapping) -> bool:
+    """Whether the fMRIPrep run of a configuration may have processed BOLD data."""
+    if config.get('workflow', {}).get('anat_only'):
+        return False
+
+    return not config.get('execution', {}).get('boilerplate_only')
 
 
 def _config_covers_run(config: Mapping, entities: Mapping) -> bool:

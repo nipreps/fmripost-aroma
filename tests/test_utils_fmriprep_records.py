@@ -85,6 +85,35 @@ def test_find_fmriprep_configs_by_run(tmp_path):
     assert other == {}
 
 
+@pytest.mark.parametrize(
+    ('section', 'key'),
+    [('workflow', 'anat_only'), ('execution', 'boilerplate_only')],
+)
+def test_find_fmriprep_configs_skips_runs_without_bold(tmp_path, section, key):
+    """An --anat-only (or --boilerplate-only) run did not process the BOLD series."""
+    import toml
+
+    from fmripost_aroma.utils.planning import resolve_dummy_scans
+
+    fmriprep = tmp_path / 'fmriprep'
+    _write_toml(
+        fmriprep / 'sub-01/log/20260101-000000_aaa/fmriprep.toml',
+        ['sub-01'],
+        anat_only=False,
+        dummy_scans=3,
+    )
+    # fMRIPrep's default dummy_scans (None) is not written to its configuration
+    skipped = {'execution': {'processing_groups': ['sub-01']}, 'workflow': {'anat_only': False}}
+    skipped[section][key] = True
+    path = fmriprep / 'sub-01/log/20251201-000000_bbb/fmriprep.toml'
+    path.parent.mkdir(parents=True)
+    path.write_text(toml.dumps(skipped))
+
+    configs = records.find_fmriprep_configs([fmriprep], {'subject': '01', 'task': 'rest'})
+    assert list(configs) == [str(fmriprep / 'sub-01/log/20260101-000000_aaa/fmriprep.toml')]
+    assert resolve_dummy_scans(fmriprep_configs=configs).count == 3
+
+
 def test_load_sidecars(tmp_path):
     sidecar = tmp_path / 'bold.json'
     sidecar.write_text(json.dumps({'SliceTimingCorrected': True, 'StartTime': 0.75}))
