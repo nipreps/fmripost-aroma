@@ -110,6 +110,25 @@ def test_plan_generate_template():
     assert plan.needs_raw
 
 
+def test_plan_multi_echo_collects_only():
+    """A multi-echo run's spaces are collected, never generated from one raw echo."""
+    run_inputs = _run_inputs(preproc=_preproc('MNI152NLin6Asym:res-2'))
+    plan = plan_run(run_inputs, [MNI6], has_raw_bold=True, multi_echo=True)
+    assert plan.processing.action == 'collect'
+
+    with pytest.raises(ValueError, match=r'MNI152NLin2009cAsym: missing single-echo raw BOLD'):
+        plan_run(run_inputs, [MNI09], has_raw_bold=True, multi_echo=True)
+
+    with pytest.raises(ValueError, match='single-echo raw BOLD'):
+        plan_run(
+            run_inputs,
+            [MNI6],
+            has_raw_bold=True,
+            multi_echo=True,
+            force_resample=True,
+        )
+
+
 def test_plan_generate_template_with_cohort():
     space = ('MNIPediatricAsym', {'res': '2', 'cohort': '1'})
     plan = plan_run(_run_inputs(), [space], has_raw_bold=True)

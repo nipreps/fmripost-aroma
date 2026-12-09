@@ -144,6 +144,7 @@ def init_single_subject_wf(subject_id: str):
 
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
     from fmripost_aroma.interfaces.reportlets import AboutSummary, SubjectSummary
+    from fmripost_aroma.utils.collect import drop_echo
 
     spaces = config.workflow.spaces
 
@@ -220,7 +221,7 @@ It is released under the [CC0]\
 
     ds_report_summary = pe.Node(
         DerivativesDataSink(
-            source_file=bold_files[0],
+            source_file=drop_echo(bold_files[0]),
             base_directory=config.execution.output_dir,
             desc='summary',
             datatype='figures',
@@ -232,7 +233,7 @@ It is released under the [CC0]\
 
     ds_report_about = pe.Node(
         DerivativesDataSink(
-            source_file=bold_files[0],
+            source_file=drop_echo(bold_files[0]),
             base_directory=config.execution.output_dir,
             desc='about',
             datatype='figures',
@@ -283,27 +284,29 @@ def bold_filters(subject_id: str) -> dict:
 def collect_bold_files(subject_id: str) -> list[str]:
     """List the BOLD runs of a subject to postprocess.
 
-    In raw+derivatives mode (``--derivatives``), there is one run per raw BOLD series.
-    In derivatives-only mode, there is one run per preprocessed BOLD series in the
-    processing space. Both are restricted by :func:`bold_filters`.
+    In raw+derivatives mode (``--derivatives``), there is one run per raw BOLD series,
+    and a multi-echo run is listed once, by its first echo (see
+    :func:`~fmripost_aroma.utils.collect.first_echoes`). In derivatives-only mode,
+    there is one run per preprocessed BOLD series in the processing space. Both are
+    restricted by :func:`bold_filters`.
     """
-    from fmripost_aroma.utils.collect import collect_runs
+    from fmripost_aroma.utils.collect import collect_runs, first_echoes
 
     filters = bold_filters(subject_id)
 
     if config.execution.derivatives:
         config.loggers.workflow.info('Raw+derivatives workflow mode enabled')
-        return config.execution.layout.get(
+        bold_files = config.execution.layout.get(
             return_type='file',
             **{
                 **filters,
                 'datatype': 'func',
-                'echo': None,
                 'part': ['mag', None],
                 'suffix': 'bold',
                 'extension': ['.nii.gz', '.nii'],
             },
         )
+        return first_echoes(bold_files)
 
     config.loggers.workflow.info('Derivatives-only workflow mode enabled')
     return collect_runs(
@@ -314,11 +317,17 @@ def collect_bold_files(subject_id: str) -> list[str]:
 
 
 def init_single_run_wf(bold_file):
-    """Set up a single-run workflow for fMRIPost-AROMA."""
+    """Set up a single-run workflow for fMRIPost-AROMA.
+
+    For a multi-echo run in raw+derivatives mode, ``bold_file`` is the raw first echo.
+    It provides the raw metadata and non-steady-state detection, as in fMRIPrep, while
+    the run is processed as fMRIPrep's optimally combined series, and its outputs and
+    workflows are named without the ``echo`` entity.
+    """
     from fmriprep.utils.misc import estimate_bold_mem_usage
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
-    from fmripost_aroma.utils.collect import collect_run
+    from fmripost_aroma.utils.collect import collect_run, drop_echo, run_echoes
     from fmripost_aroma.utils.planning import plan_run
     from fmripost_aroma.workflows.aroma import init_denoise_wf, init_ica_aroma_wf
     from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
@@ -326,7 +335,11 @@ def init_single_run_wf(bold_file):
     output_spaces = get_output_spaces(config.workflow.spaces)
     omp_nthreads = config.nipype.omp_nthreads
 
-    workflow = Workflow(name=_get_wf_name(bold_file, 'single_run'))
+    # Outputs of a multi-echo run describe the combined series, which has no echo
+    name_source = drop_echo(bold_file)
+    multi_echo = bool(config.execution.derivatives) and len(run_echoes(bold_file)) > 1
+
+    workflow = Workflow(name=_get_wf_name(name_source, 'single_run'))
     workflow.__desc__ = ''
 
     bold_metadata = config.execution.layout.get_metadata(bold_file)
@@ -363,12 +376,13 @@ def init_single_run_wf(bold_file):
         run_inputs,
         output_spaces,
         has_raw_bold=bool(config.execution.derivatives),
+        multi_echo=multi_echo,
         force_resample=config.workflow.force_resample,
     )
 
     # Run ICA-AROMA
     ica_aroma_wf = init_ica_aroma_wf(
-        bold_file=bold_file,
+        bold_file=name_source,
         metadata=bold_metadata,
         mem_gb=mem_gb,
         sources=space_sources(plan.processing, bold_file=bold_file, run_inputs=run_inputs),
@@ -400,7 +414,7 @@ def init_single_run_wf(bold_file):
     # anatomical segmentation, warped to MNI152NLin6Asym.
     if anat2mni6 and anat_dseg:
         func_fit_reports_wf = init_func_fit_reports_wf(output_dir=config.execution.output_dir)
-        func_fit_reports_wf.inputs.inputnode.source_file = bold_file
+        func_fit_reports_wf.inputs.inputnode.source_file = name_source
         func_fit_reports_wf.inputs.inputnode.anat2std_xfm = anat2mni6
         func_fit_reports_wf.inputs.inputnode.anat_dseg = anat_dseg
         workflow.connect([
@@ -429,7 +443,7 @@ def init_single_run_wf(bold_file):
                 dummy_scans=dummy_scans,
             )
             denoise_wf = init_denoise_wf(
-                bold_file=bold_file,
+                bold_file=name_source,
                 metadata=bold_metadata,
                 entities=space_plan.entities,
                 # The carpet-plot parcellation is warped into MNI152NLin6Asym
@@ -485,7 +499,7 @@ def init_single_run_wf(bold_file):
             dummy_scans=dummy_scans,
         )
         denoise_cifti_wf = init_denoise_wf(
-            bold_file=bold_file,
+            bold_file=name_source,
             metadata=bold_metadata,
             entities={'space': 'fsLR', 'density': cifti_density},
             cifti=True,
@@ -520,7 +534,7 @@ def init_single_run_wf(bold_file):
     for node in workflow.list_node_names():
         if node.split('.')[-1].startswith('ds_'):
             workflow.get_node(node).inputs.base_directory = config.execution.output_dir
-            workflow.get_node(node).inputs.source_file = bold_file
+            workflow.get_node(node).inputs.source_file = name_source
 
     return workflow
 

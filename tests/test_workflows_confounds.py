@@ -332,6 +332,7 @@ def build_single_run_wf(
     cifti_output=None,
     output_spaces=(('MNI152NLin6Asym', {'res': '2'}), ('T1w', {})),
     force_resample=False,
+    echoes=None,
     **run_inputs,
 ):
     """Build a single-run workflow from mock inputs, with a stand-in for the confounds.
@@ -339,6 +340,9 @@ def build_single_run_wf(
     fMRIPrep's series exist in ``MNI152NLin6Asym:res-2`` and ``T1w``; other output
     spaces (or every space, with ``force_resample``) are generated from the raw BOLD.
     ``run_inputs`` override the mock :class:`RunInputs` fields.
+
+    With ``echoes``, the raw run is multi-echo, and the workflow is built from its first
+    echo.
 
     Returns the workflow, the collected series (``mni6`` and ``t1w``) and the raw BOLD.
     """
@@ -360,8 +364,14 @@ def build_single_run_wf(
         nb.Nifti1Image(np.ones((4, 4, 4), 'u1'), np.eye(4)).to_filename(mask)
         series[label] = {'bold': str(bold), 'mask': str(mask)}
 
-    raw_bold = tmp_path / 'sub-01_task-rest_bold.nii.gz'
-    nb.Nifti1Image(np.zeros((4, 4, 4, 6), 'f4'), np.eye(4)).to_filename(raw_bold)
+    raw_names = ['sub-01_task-rest_bold.nii.gz']
+    if echoes:
+        raw_names = [f'sub-01_task-rest_echo-{echo}_bold.nii.gz' for echo in echoes]
+
+    for name in raw_names:
+        nb.Nifti1Image(np.zeros((4, 4, 4, 6), 'f4'), np.eye(4)).to_filename(tmp_path / name)
+
+    raw_bold = tmp_path / raw_names[0]
     inputs = RunInputs(
         **{
             'bold_file': str(raw_bold),
@@ -440,6 +450,29 @@ def test_single_run_wf_uses_standin(tmp_path, monkeypatch):
     sink = workflow.get_node('motion_confounds_wf.ds_motion_confounds')
     assert sink.inputs.source_file == [str(raw_bold)]
     assert sink.inputs.base_directory == str(tmp_path / 'out')
+
+
+def test_single_run_wf_multi_echo_names(tmp_path, monkeypatch):
+    """A multi-echo run is named as fMRIPrep's combined series, without ``echo``."""
+    workflow, series, raw_bold = build_single_run_wf(tmp_path, monkeypatch, echoes=(1, 2, 3))
+
+    assert raw_bold.name == 'sub-01_task-rest_echo-1_bold.nii.gz'
+    assert workflow.name == 'single_run_task_rest_wf'
+    assert workflow.get_node('aroma_task_rest_wf') is not None
+
+    combined = str(tmp_path / 'sub-01_task-rest_bold.nii.gz')
+    sinks = [name for name in workflow.list_node_names() if name.split('.')[-1].startswith('ds_')]
+    assert 'motion_confounds_wf.ds_motion_confounds' in sinks
+    for name in sinks:
+        assert workflow.get_node(name).inputs.source_file == [combined], name
+
+    # The denoised series is written without the echo entity
+    in_file = tmp_path / 'denoised.nii.gz'
+    nb.Nifti1Image(np.zeros((4, 4, 4, 6), 'f4'), np.eye(4)).to_filename(in_file)
+    interface = workflow.get_node('denoise_T1w_wf.ds_denoised_nonaggr').interface
+    interface.inputs.in_file = str(in_file)
+    out_file = Path(interface.run().outputs.out_file).name
+    assert out_file == 'sub-01_task-rest_space-T1w_desc-nonaggrDenoised_bold.nii.gz'
 
 
 def test_standin_disagreeing_configs(tmp_path, user_dummy_scans):
