@@ -259,11 +259,12 @@ def migas_exit() -> None:
     migas_kwargs = {'status': 'C'}
     # `sys` will not have these attributes unless an error has been handled
     if hasattr(sys, 'last_type'):
+        # migas sends the breadcrumb as JSON, so the exception is sent as strings
         migas_kwargs = {
             'status': 'F',
             'status_desc': 'Finished with error(s)',
-            'error_type': sys.last_type,
-            'error_desc': sys.last_value,
+            'error_type': sys.last_type.__name__,
+            'error_desc': str(sys.last_value),
         }
     elif EXITCODE != 0:
         migas_kwargs.update(

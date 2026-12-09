@@ -330,3 +330,25 @@ def test_main_reports_failed_run(monkeypatch, tmp_path, fake_telemetry):
         status='F',
         status_desc='Completed with exitcode 1',
     )
+
+
+def test_migas_exit_uncaught_exception(monkeypatch, fake_telemetry):
+    """migas_exit sends an uncaught exception as JSON-serializable strings."""
+    import json
+
+    _, fake_migas = fake_telemetry
+    error = OSError('No space left on device')
+    monkeypatch.setattr(sys, 'last_type', type(error), raising=False)
+    monkeypatch.setattr(sys, 'last_value', error, raising=False)
+    monkeypatch.setattr(run, 'EXITCODE', 0)
+
+    run.migas_exit()
+    fake_migas.add_breadcrumb.assert_called_once_with(
+        'nipreps/fmripost-aroma',
+        fmripost_aroma.__version__,
+        status='F',
+        status_desc='Finished with error(s)',
+        error_type='OSError',
+        error_desc='No space left on device',
+    )
+    json.dumps(fake_migas.add_breadcrumb.call_args.kwargs)
