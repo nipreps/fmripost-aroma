@@ -368,3 +368,89 @@ def test_collect_bold_files_task_id(tmp_path, raw, task_id, bids_filters, expect
 
     tasks = sorted(parse_file_entities(bold_file)['task'] for bold_file in bold_files)
     assert tasks == expected
+
+
+def _buffer_edges(workflow, target):
+    """Return ``{buffer name: connections}`` for every buffer feeding ``target``."""
+    return {
+        source.name: data['connect']
+        for source, _, data in workflow._graph.in_edges(workflow.get_node(target), data=True)
+        if source.name.startswith('buffer_')
+    }
+
+
+@pytest.mark.parametrize('force_resample', [False, True], ids=['mixed', 'force-resample'])
+def test_single_run_wf_space_wiring(tmp_path, monkeypatch, force_resample):
+    """Each space's series reaches its own consumers; generated spaces are resampled."""
+    from tests.test_workflows_confounds import build_single_run_wf
+
+    affine = np.diag([3.0, 3.0, 3.5, 1.0])
+    anat = tmp_path / 'anat.nii.gz'
+    nb.Nifti1Image(np.ones((10, 11, 9), 'f4'), affine).to_filename(anat)
+    bold_mask = tmp_path / 'boldref_mask.nii.gz'
+    nb.Nifti1Image(np.ones((20, 22, 18), 'u1'), affine).to_filename(bold_mask)
+    identity = tmp_path / 'identity.txt'
+    identity.write_text(
+        '#Insight Transform File V1.0\n'
+        '#Transform 0\n'
+        'Transform: MatrixOffsetTransformBase_double_3_3\n'
+        'Parameters: 1 0 0 0 1 0 0 0 1 0 0 0\n'
+        'FixedParameters: 0 0 0\n'
+    )
+
+    # No fMRIPrep record says whether the run was slice-timing corrected
+    monkeypatch.setattr(config.workflow, 'fmriprep_stc', 'off')
+    boldref = str(tmp_path / 'hmc_boldref.nii.gz')
+    workflow, series, _ = build_single_run_wf(
+        tmp_path,
+        monkeypatch,
+        output_spaces=(('MNI152NLin6Asym', {'res': '2'}), ('T1w', {}), ('func', {})),
+        force_resample=force_resample,
+        boldrefs={'hmc': boldref, 'run': boldref},
+        bold_mask=str(bold_mask),
+        coreg_chain=(str(identity),),
+        anat={'t1w_preproc': str(anat), 'mask': str(anat), 'dseg': str(anat)},
+        anat2std={'MNI152NLin6Asym': str(identity)},
+    )
+
+    slugs = {'mni6': 'MNI152NLin6Asym_res_2', 't1w': 'T1w', 'func': 'func'}
+    collected = {} if force_resample else {'mni6', 't1w'}
+
+    # Each space's series and mask reach its own denoising workflow, and only that one
+    for slug in slugs.values():
+        assert _buffer_edges(workflow, f'denoise_{slug}_wf') == {
+            f'buffer_{slug}': [
+                ('bold', 'inputnode.bold_file'),
+                ('bold_mask', 'inputnode.bold_mask'),
+            ],
+        }
+
+    # ICA-AROMA and the normalization report use the MNI152NLin6Asym series and mask
+    mni6_buffer = f'buffer_{slugs["mni6"]}'
+    assert _buffer_edges(workflow, 'aroma_task_rest_wf') == {
+        mni6_buffer: [('bold', 'inputnode.bold_std'), ('bold_mask', 'inputnode.bold_mask_std')],
+    }
+    assert _buffer_edges(workflow, 'func_fit_reports_wf') == {
+        mni6_buffer: [('bold', 'inputnode.bold_mni6'), ('bold_mask', 'inputnode.bold_mask_mni6')],
+    }
+
+    # Collected spaces hold fMRIPrep's files; generated ones resample the minimal series
+    minimal_wf = workflow.get_node('bold_minimal_wf')
+    for label, slug in slugs.items():
+        buffer = workflow.get_node(f'buffer_{slug}')
+        resample_wf = workflow.get_node(f'bold_{slug}_wf')
+        if label in collected:
+            assert (buffer.inputs.bold, buffer.inputs.bold_mask) == (
+                series[label]['bold'],
+                series[label]['mask'],
+            )
+            assert resample_wf is None
+            continue
+
+        assert workflow._graph.get_edge_data(minimal_wf, resample_wf)['connect'] == [
+            ('outputnode.bold_minimal', 'inputnode.bold_minimal'),
+        ]
+        assert workflow._graph.get_edge_data(resample_wf, buffer)['connect'] == [
+            ('outputnode.bold', 'bold'),
+            ('outputnode.bold_mask', 'bold_mask'),
+        ]
