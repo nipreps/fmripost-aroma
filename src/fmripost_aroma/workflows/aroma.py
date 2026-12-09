@@ -286,6 +286,10 @@ in the corresponding confounds file.
         AROMAClassifier(TR=metadata['RepetitionTime']),
         name='ica_aroma',
     )
+    if config.seeds.numpy is not None:
+        # Pass the seed explicitly: worker processes do not inherit NumPy's global seed
+        ica_aroma.inputs.seed = config.seeds.numpy
+
     workflow.connect([
         (inputnode, ica_aroma, [
             ('confounds', 'motpars'),
