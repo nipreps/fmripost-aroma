@@ -51,10 +51,12 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: nipreps/fmripost-aroma
-          # generate Docker tags based on the following events/attributes
+          # generate Docker tags based on the following events/attributes.
+          # metadata-action matches rules on the run's git ref, not the event, so manual
+          # runs disable the ref-based rules and tag only the requested release.
           tags: |
-            type=ref,event=branch
-            type=pep440,pattern={{version}}
+            type=ref,event=branch,enable=${{ github.event_name != 'workflow_dispatch' }}
+            type=pep440,pattern={{version}},enable=${{ github.event_name != 'workflow_dispatch' }}
             type=pep440,pattern={{version}},value=${{ inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
           # Don't move "latest" when rebuilding an older release by hand
           flavor: |
