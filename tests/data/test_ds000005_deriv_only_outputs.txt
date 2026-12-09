@@ -1,7 +1,9 @@
 dataset_description.json
 logs
 logs/CITATION.bib
+logs/CITATION.html
 logs/CITATION.md
+logs/CITATION.tex
 model-AROMA_bold.json
 model-AROMA_participants.tsv
 models.tsv
