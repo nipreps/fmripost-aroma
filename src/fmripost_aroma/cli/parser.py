@@ -115,13 +115,30 @@ def _build_parser(**kwargs):
         from json import JSONDecodeError, loads
 
         if value:
-            if Path(value).exists():
-                try:
-                    return loads(Path(value).read_text(), object_hook=_filter_pybids_none_any)
-                except JSONDecodeError as e:
-                    raise parser.error(f'JSON syntax error in: <{value}>.') from e
-            else:
+            if not Path(value).exists():
                 raise parser.error(f'Path does not exist: <{value}>.')
+
+            try:
+                filters = loads(Path(value).read_text(), object_hook=_filter_pybids_none_any)
+            except JSONDecodeError as e:
+                raise parser.error(f'JSON syntax error in: <{value}>.') from e
+
+            if not isinstance(filters, dict):
+                raise parser.error(
+                    f'BIDS filter file <{value}> must contain a JSON object of entity filters, '
+                    'e.g., {"task": "rest", "run": 1}.'
+                )
+
+            nested = sorted(key for key, val in filters.items() if isinstance(val, dict))
+            if nested:
+                raise parser.error(
+                    f'BIDS filter file <{value}> has nested filters for {", ".join(nested)}. '
+                    'fMRIPost-AROMA only selects BOLD runs, so its filter file is a single flat '
+                    'object of entity filters, e.g., {"task": "rest", "run": 1}, '
+                    'not fMRIPrep\'s format keyed by data type (e.g., {"bold": {...}}).'
+                )
+
+            return filters
 
     verstr = f'fMRIPost-AROMA v{config.environment.version}'
     currentv = Version(config.environment.version)
@@ -243,11 +260,13 @@ def _build_parser(**kwargs):
         type=BIDSFilter,
         metavar='FILE',
         help=(
-            'A JSON file describing custom BIDS input filters using PyBIDS. '
-            'For further details, please check out '
-            'https://fmriprep.readthedocs.io/en/'
-            f'{currentv.base_version if is_release else "latest"}/faq.html#'
-            'how-do-I-select-only-certain-files-to-be-input-to-fMRIPrep'
+            'A JSON file of PyBIDS entity filters used to select the BOLD runs to process, '
+            'as a single flat object mapping entity names to values, '
+            'e.g., {"task": "rest", "run": 1}. '
+            'A value may be a string, a number, a list of accepted values, '
+            'null (the entity must be absent) or "*" (the entity must be present). '
+            "Unlike fMRIPrep's filter file, it is not keyed by data type "
+            '(e.g., {"bold": {...}}).'
         ),
     )
     g_bids.add_argument(

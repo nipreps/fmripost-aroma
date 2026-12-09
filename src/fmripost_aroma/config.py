@@ -209,6 +209,29 @@ except Exception:  # noqa: S110, BLE001
 DEBUG_MODES = ('compcor', 'fieldmaps', 'pdb')
 
 
+def _unserialize_query(value):
+    """Restore a PyBIDS ``Query`` written to ``config.toml``.
+
+    TOML has no enum type, so a ``Query`` in ``execution.bids_filters`` is written as
+    its ``repr`` (e.g., ``'<Query.NONE: 1>'``). Only strings of exactly that form are
+    converted; every other value (strings, numbers, booleans, ``None``, ``Query``
+    members) is returned unchanged, and lists are processed element-wise.
+    """
+    import re
+
+    from bids.layout import Query
+
+    if isinstance(value, list | tuple):
+        return [_unserialize_query(val) for val in value]
+
+    if isinstance(value, str):
+        match = re.fullmatch(r'<Query\.([A-Z_]+): -?\d+>', value)
+        if match and match.group(1) in Query.__members__:
+            return Query[match.group(1)]
+
+    return value
+
+
 class _Config:
     """An abstract class forbidding instantiation."""
 
@@ -497,22 +520,10 @@ class execution(_Config):
             cls.bids_database_dir = _db_path
         cls.layout = cls._layout
         if cls.bids_filters:
-            from bids.layout import Query
-
-            def _process_value(value):
-                """Convert string with "Query" in it to Query object."""
-                if isinstance(value, list):
-                    return [_process_value(val) for val in value]
-                else:
-                    return (
-                        getattr(Query, value[7:-4])
-                        if not isinstance(value, Query) and 'Query' in value
-                        else value
-                    )
-
             # unserialize pybids Query enum values
-            for entity, values in cls.bids_filters.items():
-                cls.bids_filters[entity] = _process_value(values)
+            cls.bids_filters = {
+                entity: _unserialize_query(values) for entity, values in cls.bids_filters.items()
+            }
 
         dataset_links = {
             'input': cls.bids_dir,

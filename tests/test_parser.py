@@ -63,3 +63,33 @@ def test_output_spaces(tmp_path):
         'T1w',
         'func',
     ]
+
+
+def test_bids_filter_file(tmp_path):
+    from bids.layout import Query
+
+    filter_file = tmp_path / 'filters.json'
+    filter_file.write_text('{"task": "rest", "run": 1, "acquisition": null, "echo": "*"}')
+    opts = _parse(tmp_path, '--bids-filter-file', str(filter_file))
+    assert opts.bids_filters == {
+        'task': 'rest',
+        'run': 1,
+        'acquisition': Query.NONE,
+        'echo': Query.ANY,
+    }
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        # fMRIPrep's format, keyed by data type
+        '{"bold": {"task": "rest"}}',
+        '["task", "rest"]',
+        '{"task": ',
+    ],
+)
+def test_bids_filter_file_invalid(tmp_path, content):
+    filter_file = tmp_path / 'filters.json'
+    filter_file.write_text(content)
+    with pytest.raises(SystemExit):
+        _parse(tmp_path, '--bids-filter-file', str(filter_file))
