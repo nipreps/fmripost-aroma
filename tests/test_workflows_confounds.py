@@ -156,6 +156,30 @@ def test_init_motion_confounds_wf_unknown_method():
         )
 
 
+@pytest.mark.parametrize('cifti_output', [False, '91k'])
+def test_carpetplot_motion_units(cifti_output):
+    """The carpet plot labels the motion parameters in the units of fMRIPrep's confounds."""
+    from fmripost_aroma.workflows.confounds import init_carpetplot_wf
+
+    workflow = init_carpetplot_wf(
+        mem_gb=1,
+        metadata={'RepetitionTime': 2.0},
+        cifti_output=cifti_output,
+    )
+    units = {
+        name: unit for name, unit, _ in workflow.get_node('conf_plot').inputs.confounds_list
+    }
+    assert units == {
+        'trans_x': 'mm',
+        'trans_y': 'mm',
+        'trans_z': 'mm',
+        'rot_x': 'rad',
+        'rot_y': 'rad',
+        'rot_z': 'rad',
+        'framewise_displacement': 'mm',
+    }
+
+
 @pytest.fixture
 def user_dummy_scans():
     """Set and restore ``config.workflow.dummy_scans``."""
