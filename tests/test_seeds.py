@@ -7,26 +7,47 @@ from fmripost_aroma import config
 from fmripost_aroma.utils.features import feature_time_series
 
 
+SEED_ATTRS = ('_random_seed', '_melodic_seed', 'master', 'ants', 'numpy', 'melodic_seed')
+
+
 @pytest.fixture
 def seeds(monkeypatch):
     """Start ``config.seeds`` empty, restoring it (and ANTS_RANDOM_SEED) afterwards."""
     monkeypatch.delenv('ANTS_RANDOM_SEED', raising=False)
-    for attr in ('_random_seed', 'master', 'ants', 'numpy', 'melodic_seed'):
-        monkeypatch.setattr(config.seeds, attr, None)
+    for attr in SEED_ATTRS:
+        monkeypatch.setattr(config.seeds, attr, None, raising=False)
 
     return config.seeds
 
 
 def _reset(seeds):
-    for attr in ('_random_seed', 'master', 'ants', 'numpy', 'melodic_seed'):
+    for attr in SEED_ATTRS:
         setattr(seeds, attr, None)
 
 
-def _init_from_cli(seeds, random_seed=None, melodic_seed=None):
-    """Initialize the seeds as ``config.from_dict`` does with parsed arguments."""
+def _init_from_cli(seeds, random_seed=None, melodic_seed=None, saved=None):
+    """Initialize the seeds as ``parse_args`` does.
+
+    ``saved`` is the ``seeds`` section of a config file given with ``--config-file``,
+    which is loaded before the command-line options.
+    """
     _reset(seeds)
-    seeds.load({'_random_seed': random_seed, 'melodic_seed': melodic_seed})
+    if saved is not None:
+        seeds.load(saved, init=False)
+
+    seeds.load({'_random_seed': random_seed, '_melodic_seed': melodic_seed}, init=False)
+    seeds.init()
     return seeds.get()
+
+
+def test_melodic_seed_option_reaches_config(tmp_path):
+    from fmripost_aroma.cli.parser import _build_parser
+
+    opts = _build_parser().parse_args(
+        [str(tmp_path), str(tmp_path / 'out'), 'participant', '--melodic-seed', '7'],
+    )
+    assert vars(opts)['_melodic_seed'] == 7
+    assert hasattr(config.seeds, '_melodic_seed')
 
 
 def test_melodic_seed_derived_from_random_seed(seeds):
@@ -71,6 +92,29 @@ def test_seeds_restored_from_config_file(seeds, tmp_path):
     _reset(seeds)
     seeds.load(saved)
     assert seeds.get() == saved
+
+
+def test_config_file_seeds_with_new_random_seed(seeds):
+    """A new --random-seed replaces the MELODIC seed a config file derived from another."""
+    saved = _init_from_cli(seeds, random_seed=42)
+    fresh = _init_from_cli(seeds, random_seed=43)
+
+    reused = _init_from_cli(seeds, random_seed=43, saved=saved)
+    assert reused == fresh
+    assert reused['melodic_seed'] != saved['melodic_seed']
+
+
+def test_config_file_seeds_kept_without_seed_options(seeds):
+    """Without seed options, the seeds from a config file are used as they are."""
+    saved = _init_from_cli(seeds, random_seed=42, melodic_seed=7)
+    assert _init_from_cli(seeds, saved=saved) == saved
+
+
+def test_melodic_seed_option_overrides_config_file(seeds):
+    saved = _init_from_cli(seeds, random_seed=42)
+    settings = _init_from_cli(seeds, melodic_seed=7, saved=saved)
+    assert settings['melodic_seed'] == 7
+    assert settings['master'] == 42
 
 
 def test_melodic_node_uses_derived_seed(seeds, tmp_path):

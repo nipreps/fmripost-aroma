@@ -625,6 +625,9 @@ class seeds(_Config):
     """Initialize the PRNG and track random seed assignments"""
 
     _random_seed = None
+    """Master seed given with ``--random-seed``"""
+    _melodic_seed = None
+    """MELODIC seed given with ``--melodic-seed``"""
     master = None
     """Master random seed to initialize the Pseudorandom Number Generator (PRNG)"""
     ants = None
@@ -651,6 +654,41 @@ class seeds(_Config):
         cls.melodic_seed = _set_melodic_seed(derive=seeded)
 
 
+def _set_melodic_seed(derive=True):
+    """Set seed for FSL MELODIC ICA decomposition.
+
+    In order of precedence:
+
+    1.  A seed given with ``--melodic-seed``.
+    2.  If ``--random-seed`` was given, a seed drawn from the PRNG seeded with it,
+        like the other program-specific seeds.
+        This replaces any MELODIC seed restored from a config file,
+        which may have been derived from another master seed.
+    3.  A MELODIC seed restored from a config file.
+    4.  If ``derive`` is True (a master seed was restored from a config file),
+        a seed drawn from the PRNG seeded with it.
+    5.  A time-based seed, to mimic FSL's default seeding behavior.
+
+    The value used is stored in ``seeds.melodic_seed``, so it is written to the
+    run's config file and to the ICA model's JSON sidecar.
+    """
+    if seeds._melodic_seed is not None:
+        return seeds._melodic_seed
+
+    if seeds._random_seed is not None:
+        return random.randint(1, 65536)
+
+    if seeds.melodic_seed is not None:
+        return seeds.melodic_seed
+
+    if derive:
+        return random.randint(1, 65536)
+
+    import time
+
+    return int(time.time())
+
+
 def _set_ants_seed():
     """Fix random seed for antsRegistration, antsAI, antsMotionCorr"""
     val = random.randint(1, 65536)
@@ -665,28 +703,6 @@ def _set_numpy_seed():
     val = random.randint(1, 65536)
     np.random.seed(val)
     return val
-
-
-def _set_melodic_seed(derive=True):
-    """Set seed for FSL MELODIC ICA decomposition.
-
-    If a seed was given with ``--melodic-seed`` (or restored from a config file),
-    use that value.
-    Otherwise, if ``derive`` is True (a master seed was given), draw it from the
-    PRNG seeded with the master seed, like the other program-specific seeds.
-    Otherwise, generate a time-based seed to mimic FSL's default seeding behavior.
-    The value used is stored in ``seeds.melodic_seed``, so it is written to the
-    run's config file and to the ICA model's JSON sidecar.
-    """
-    if seeds.melodic_seed is not None:
-        return seeds.melodic_seed
-
-    if derive:
-        return random.randint(1, 65536)
-
-    import time
-
-    return int(time.time())
 
 
 def from_dict(settings, init=True, ignore=None):

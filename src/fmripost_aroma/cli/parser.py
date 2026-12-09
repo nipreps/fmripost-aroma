@@ -217,7 +217,7 @@ def _build_parser(**kwargs):
     )
     g_aroma.add_argument(
         '--melodic-seed',
-        dest='melodic_seed',
+        dest='_melodic_seed',
         action='store',
         type=int,
         default=None,
