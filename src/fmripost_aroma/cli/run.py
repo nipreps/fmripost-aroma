@@ -30,23 +30,12 @@ EXITCODE: int = -1
 def main():
     """Entry point."""
 
-    import gc
-    import sys
-    from multiprocessing import Manager, Process
-    from os import EX_SOFTWARE
-    from pathlib import Path
-
     from fmripost_aroma.cli.parser import parse_args
-    from fmripost_aroma.cli.workflow import build_workflow
-    from fmripost_aroma.utils.bids import (
-        write_bidsignore,
-        write_derivative_description,
-        write_model_files,
-    )
 
     parse_args()
 
     # Code Carbon
+    carbon_tracker = None
     if config.execution.track_carbon:
         from codecarbon import OfflineEmissionsTracker
 
@@ -55,10 +44,10 @@ def main():
         config.loggers.workflow.log(25, f'Using country_iso_code: {country_iso_code}')
         config.loggers.workflow.log(25, f'Saving logs at: {config.execution.log_dir}')
 
-        tracker = OfflineEmissionsTracker(
+        carbon_tracker = OfflineEmissionsTracker(
             output_dir=config.execution.log_dir, country_iso_code=country_iso_code
         )
-        tracker.start()
+        carbon_tracker.start()
 
     if 'pdb' in config.execution.debug:
         from fmripost_aroma.utils.debug import setup_exceptionhook
@@ -66,18 +55,43 @@ def main():
         setup_exceptionhook()
         config.nipype.plugin = 'Linear'
 
-    sentry_sdk = None
-    if not config.execution.notrack and not config.execution.debug:
-        import atexit
+    if config.execution.notrack or config.execution.debug:
+        _run(sentry_sdk=None, carbon_tracker=carbon_tracker)
+        return
 
-        import sentry_sdk
+    import sentry_sdk
 
-        from fmripost_aroma.utils.telemetry import sentry_setup, setup_migas
+    from fmripost_aroma.utils.telemetry import sentry_setup, setup_migas
 
-        sentry_setup()
-        # migas_exit reports the exit status, so migas does not need to track the exit too
-        setup_migas(init_ping=True, exit_ping=False)
-        atexit.register(migas_exit)
+    sentry_setup()
+    # migas_exit reports the exit status, so migas does not need to track the exit too
+    setup_migas(init_ping=True, exit_ping=False)
+
+    # Report the exit here, not from an atexit hook: migas sends each breadcrumb from a new
+    # thread pool, which Python refuses to start once the interpreter is shutting down.
+    try:
+        _run(sentry_sdk=sentry_sdk, carbon_tracker=carbon_tracker)
+    except BaseException as exc:
+        migas_exit(exc)
+        raise
+
+    migas_exit()
+
+
+def _run(*, sentry_sdk, carbon_tracker):
+    """Build and run the workflow, then exit with its status."""
+    import gc
+    import sys
+    from multiprocessing import Manager, Process
+    from os import EX_SOFTWARE
+    from pathlib import Path
+
+    from fmripost_aroma.cli.workflow import build_workflow
+    from fmripost_aroma.utils.bids import (
+        write_bidsignore,
+        write_derivative_description,
+        write_model_files,
+    )
 
     # CRITICAL Save the config to a file. This is necessary because the execution graph
     # is built as a separate process to keep the memory footprint low. The most
@@ -199,7 +213,7 @@ def main():
     finally:
         # Code Carbon
         if config.execution.track_carbon:
-            emissions: float = tracker.stop()
+            emissions: float = carbon_tracker.stop()
             config.loggers.workflow.log(25, 'CodeCarbon tracker has stopped.')
             config.loggers.workflow.log(25, f'Saving logs at: {config.execution.log_dir}')
             config.loggers.workflow.log(25, f'Carbon emissions: {emissions} kg')
@@ -230,7 +244,6 @@ def main():
                 f'Report generation failed for {failed_reports} subjects',
                 level='error',
             )
-        # sys.exit() records no exception, so migas_exit learns of failures from EXITCODE
         EXITCODE = int((errno + len(failed_reports)) > 0)
         sys.exit(EXITCODE)
 
@@ -245,38 +258,35 @@ def _fsl_version():
         return None
 
 
-def migas_exit() -> None:
-    """Exit migas.
+def migas_exit(exc: BaseException | None = None) -> None:
+    """Send a final breadcrumb to the migas server, reporting how the run ended.
 
-    Send a final crumb to the migas server signaling if the run successfully completed
-    This function should be registered with `atexit` to run at termination.
+    ``exc`` is the exception that ended the run, if any, including the ``SystemExit``
+    raised by ``sys.exit()``. ``main`` calls this before the interpreter starts shutting
+    down, because migas cannot send a breadcrumb from an ``atexit`` hook.
     """
-    import sys
-
     from fmripost_aroma.utils.telemetry import send_breadcrumb
 
-    global EXITCODE
-    migas_kwargs = {'status': 'C'}
-    # `sys` will not have these attributes unless an error has been handled
-    if hasattr(sys, 'last_type'):
+    if exc is None or (isinstance(exc, SystemExit) and exc.code in (None, 0)):
+        migas_kwargs = {'status': 'C', 'status_desc': 'Success'}
+    elif isinstance(exc, SystemExit):
+        migas_kwargs = {'status': 'F', 'status_desc': f'Completed with exitcode {exc.code}'}
+    elif isinstance(exc, KeyboardInterrupt):
+        migas_kwargs = {'status': 'S', 'status_desc': 'Suspended'}
+    else:
         # migas sends the breadcrumb as JSON, so the exception is sent as strings
         migas_kwargs = {
             'status': 'F',
             'status_desc': 'Finished with error(s)',
-            'error_type': sys.last_type.__name__,
-            'error_desc': str(sys.last_value),
+            'error_type': type(exc).__name__,
+            'error_desc': str(exc),
         }
-    elif EXITCODE != 0:
-        migas_kwargs.update(
-            {
-                'status': 'F',
-                'status_desc': f'Completed with exitcode {EXITCODE}',
-            }
-        )
-    else:
-        migas_kwargs['status_desc'] = 'Success'
 
-    send_breadcrumb(**migas_kwargs)
+    try:
+        send_breadcrumb(**migas_kwargs)
+    except Exception:  # noqa: BLE001
+        # Telemetry must never change how the run ends
+        config.loggers.cli.debug('Could not send the final migas breadcrumb', exc_info=True)
 
 
 if __name__ == '__main__':
