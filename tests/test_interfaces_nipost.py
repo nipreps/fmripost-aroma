@@ -13,6 +13,16 @@ from fmripost_aroma.interfaces.nipost import (
 
 METADATA = {'PhaseEncodingDirection': 'j-', 'TotalReadoutTime': 0.05, 'RepetitionTime': 2.0}
 
+# The comparisons below follow the resampling interfaces of fMRIPrep's development
+# branch (26.0), which added ReconstructGradient; fMRIPrep 25.2's interfaces differ.
+requires_fmriprep_26_resampling = pytest.mark.skipif(
+    not hasattr(
+        pytest.importorskip('fmriprep.interfaces.resampling'),
+        'ReconstructGradient',
+    ),
+    reason="fMRIPrep's resampling interfaces predate 26.0",
+)
+
 
 def _rigid(rotation_z=0.0, translation=(0.0, 0.0, 0.0)):
     cos, sin = np.cos(rotation_z), np.sin(rotation_z)
@@ -127,6 +137,7 @@ def _fmriprep_resample(inputs, *, fieldmap, jacobian):
     return nb.load(resample.run().outputs.out_file)
 
 
+@requires_fmriprep_26_resampling
 @pytest.mark.parametrize(
     ('fieldmap', 'jacobian'),
     [(False, False), (True, False), (True, True)],
@@ -188,6 +199,34 @@ def test_resample_without_pe_metadata(inputs, tmp_path, monkeypatch):
     assert nb.load(result.outputs.out_file).shape == (17, 19, 15, 4)
 
 
+@pytest.mark.parametrize(
+    'metadata',
+    [{'PhaseEncodingDirection': 'j-'}, {'TotalReadoutTime': 0.05}],
+)
+def test_resample_fieldmap_skipped_without_pe_info(inputs, tmp_path, monkeypatch, metadata):
+    """Without a readout time or PE direction, the fieldmap is not applied, as in fMRIPrep."""
+    monkeypatch.chdir(tmp_path)
+    common = {
+        'bold_file': inputs['bold'],
+        'metadata': metadata,
+        'target_ref': inputs['target'],
+        'hmc_xfm': inputs['hmc'],
+        'coreg_xfms': [inputs['coreg']],
+        'anat2std_xfm': inputs['anat2std'],
+    }
+    plain = NiPostResample(**common).run()
+    with_fieldmap = NiPostResample(
+        **common,
+        run2fmap_xfm=inputs['run2fmap'],
+        fmap_coeffs=[inputs['coeffs']],
+        jacobian=True,
+    ).run()
+    assert np.array_equal(
+        nb.load(with_fieldmap.outputs.out_file).get_fdata(),
+        nb.load(plain.outputs.out_file).get_fdata(),
+    )
+
+
 def test_resample_fallback_readout_time(inputs, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     common = {
@@ -208,6 +247,7 @@ def test_resample_fallback_readout_time(inputs, tmp_path, monkeypatch):
     )
 
 
+@requires_fmriprep_26_resampling
 @pytest.mark.parametrize(
     'metadata',
     [{'PhaseEncodingDirection': 'j-'}, {'TotalReadoutTime': 0.05}],

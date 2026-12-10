@@ -20,7 +20,7 @@ classifiers = [
 dependencies = [
   "click",
   "codecarbon >= 2",
-  "fmriprep @ git+https://github.com/nipreps/fmriprep.git@master",
+  "fmriprep >= 25.2.8",
   "h5py",
   "matplotlib >= 3.10",
   "migas >= 0.4.0",
@@ -30,7 +30,8 @@ dependencies = [
   "nipype >= 1.12.0",
   "nireports",
   "nitransforms >= 25.0.1",
-  "niworkflows >= 1.17.0",
+  # fMRIPrep 25.2.8 requires niworkflows < 1.16
+  "niworkflows >= 1.15.4",
   "numpy >= 2.2",
   "packaging >= 24.2",
   "pandas >= 2.3",
@@ -71,9 +72,6 @@ test = [
   "pytest-cov >= 7.1",
   "pytest-env >= 1.9",
 ]
-
-[tool.hatch.metadata]
-allow-direct-references = true
 
 [tool.hatch.version]
 source = "vcs"

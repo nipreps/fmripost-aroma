@@ -76,11 +76,15 @@ def init_motion_confounds_wf(
     from nipype.interfaces import utility as niu
     from nipype.pipeline import engine as pe
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
-    from niworkflows.interfaces.confounds import FramewiseDisplacement, FSLMotionParams
+    from niworkflows.interfaces.confounds import FramewiseDisplacement
 
     from fmripost_aroma import config
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
-    from fmripost_aroma.interfaces.confounds import MotionConfounds
+    from fmripost_aroma.interfaces.confounds import (
+        AFNIMotionParams,
+        FSLMotionParams,
+        MotionConfounds,
+    )
 
     if hmc_method not in HMC_METHODS:
         raise ValueError(
@@ -89,7 +93,7 @@ def init_motion_confounds_wf(
         )
 
     if hmc_method == '3dvolreg':
-        from fmriprep.interfaces.confounds import AFNIMotionParams as MotionParams
+        MotionParams = AFNIMotionParams
     else:
         MotionParams = FSLMotionParams
 

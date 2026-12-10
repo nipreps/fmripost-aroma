@@ -2,9 +2,12 @@
 
 import os
 
+import nibabel as nb
+import nitransforms as nt
 import numpy as np
 import pandas as pd
 from fmriprep.interfaces.confounds import _FMRISummaryInputSpec
+from nibabel.orientations import inv_ornt_aff, io_orientation
 from nipype.interfaces.base import (
     BaseInterfaceInputSpec,
     File,
@@ -12,9 +15,149 @@ from nipype.interfaces.base import (
     TraitedSpec,
     traits,
 )
+from nipype.utils.filemanip import fname_presuffix
 from scipy import stats
 
 from fmripost_aroma import config
+from fmripost_aroma.utils.transforms import ras_to_volreg
+
+# The motion-parameter interfaces below are vendored, unchanged apart from import
+# paths, from other NiPreps projects that share fMRIPost-AROMA's Apache-2.0 license,
+# so fMRIPost-AROMA can depend on released fMRIPrep and NiWorkflows versions:
+#
+# - FSLMotionParams and its specs: NiWorkflows 1.17.0
+#   (niworkflows/interfaces/confounds.py), which reports the parameters on RAS+
+#   axes. fMRIPrep 25.2.8 requires NiWorkflows < 1.16, whose FSLMotionParams
+#   reports them on FSL's voxel axes instead.
+# - AFNIMotionParams: fMRIPrep master at commit
+#   2116561a31201741809081832ff98e6f59eb5e9f (fmriprep/interfaces/confounds.py),
+#   which is not in any fMRIPrep release yet.
+#
+# Import them from fMRIPrep and NiWorkflows again once fMRIPost-AROMA can require
+# releases that include them.
+
+
+class _FSLMotionParamsInputSpec(BaseInterfaceInputSpec):
+    xfm_file = File(exists=True, desc='Head motion transform file')
+    boldref_file = File(exists=True, desc='BOLD reference file')
+
+
+class _FSLMotionParamsOutputSpec(TraitedSpec):
+    out_file = File(desc='Output motion parameters file')
+
+
+class FSLMotionParams(SimpleInterface):
+    """Reconstruct FSL motion parameters from affine transforms.
+
+    The parameters are MCFLIRT's, on the RAS+ axes closest to the boldref grid:
+    ``trans_*`` (mm) and ``rot_*`` (rad, right-handed) describe the correction
+    that maps each volume onto the reference.
+    Rotations are composed in MCFLIRT's order, and translations are relative to
+    the reference's center of gravity, as MCFLIRT computes it.
+    """
+
+    input_spec = _FSLMotionParamsInputSpec
+    output_spec = _FSLMotionParamsOutputSpec
+
+    def _run_interface(self, runtime):
+        from scipy import ndimage as ndi
+        from scipy.spatial import transform as sst
+
+        self._results['out_file'] = fname_presuffix(
+            self.inputs.boldref_file, suffix='_motion.tsv', newpath=runtime.cwd
+        )
+
+        boldref = nb.load(self.inputs.boldref_file)
+        ornt = io_orientation(boldref.affine)
+
+        # FSL's cog("scaled_mm"): on load, newimage reverses the first voxel axis of
+        # images with a positive determinant, and calc_cog weights voxels by value - min
+        data = boldref.get_fdata()
+        if np.linalg.det(boldref.affine) > 0:
+            data = data[::-1]
+            ornt[0, 1] *= -1
+
+        center_of_gravity = np.diag(boldref.header.get_zooms()[:3]) @ ndi.center_of_mass(
+            data - data.min()
+        )
+
+        hmc = nt.linear.load(self.inputs.xfm_file)
+
+        # Revert to vox2vox transforms
+        fsl_hmc = nt.io.fsl.FSLLinearTransformArray.from_ras(
+            hmc.matrix, reference=boldref, moving=boldref
+        )
+        fsl_matrix = np.stack([xfm['parameters'] for xfm in fsl_hmc.xforms])
+
+        # Ax = Mx + b
+        M, b = fsl_matrix[:, :3, :3], fsl_matrix[:, :3, 3]
+        # Translation is the displacement of CoG: (Ac - c) = Mc + b - c
+        trans_xyz = M @ center_of_gravity + b - center_of_gravity
+
+        # FSL composes M = Rx(-rot_x) @ Ry(-rot_y) @ Rz(-rot_z)
+        # Extracting XYZ retrieves negative rotations, so negate
+        rot_xyz = -sst.Rotation.from_matrix(M).as_euler('XYZ')
+
+        # inv_ornt_aff provides an affine that permutes and flips from RAS+ to the image
+        # orientation. We updated ornt above to account for the left-handed constraint.
+        ras2fsl = inv_ornt_aff(ornt, boldref.shape[:3])[:3, :3]
+        # Here we convert translations and rotations to the RAS+ frame of the boldref
+        trans_xyz = trans_xyz @ ras2fsl
+        rot_xyz = rot_xyz @ ras2fsl
+
+        params = pd.DataFrame(
+            data=np.hstack((trans_xyz, rot_xyz)),
+            columns=['trans_x', 'trans_y', 'trans_z', 'rot_x', 'rot_y', 'rot_z'],
+        )
+
+        params.to_csv(self._results['out_file'], sep='\t', index=False, na_rep='n/a')
+
+        return runtime
+
+
+class AFNIMotionParams(SimpleInterface):
+    """Reconstruct AFNI 3dvolreg motion parameters from affine transforms.
+
+    The parameters are 3dvolreg's, on the RAS+ axes closest to the boldref grid:
+    ``trans_*`` (mm) and ``rot_*`` (rad, right-handed) describe the correction
+    that maps each volume onto the reference.
+    Rotations are composed in 3dvolreg's order, about the center of AFNI's
+    de-obliqued grid.
+
+    3dvolreg's axes point left, posterior and superior, so ``trans_x``, ``trans_y``
+    and ``trans_z`` are ``-dL``, ``-dP`` and ``dS``, and ``rot_x``, ``rot_y`` and
+    ``rot_z`` are ``-pitch``, ``-yaw`` and ``roll``.
+    To recover 3dvolreg's ``-1Dfile`` (``roll pitch yaw dS dL dP``, in degrees
+    and mm), negate ``trans_x``, ``trans_y``, ``rot_x`` and ``rot_y``, convert
+    ``rot_*`` with :func:`numpy.rad2deg`, and take the columns in the order
+    ``rot_z rot_x rot_y trans_z trans_x trans_y``.
+    """
+
+    input_spec = _FSLMotionParamsInputSpec
+    output_spec = _FSLMotionParamsOutputSpec
+
+    def _run_interface(self, runtime):
+        self._results['out_file'] = fname_presuffix(
+            self.inputs.boldref_file, suffix='_motion.tsv', newpath=runtime.cwd
+        )
+
+        boldref = nb.load(self.inputs.boldref_file)
+        hmc = nt.linear.load(self.inputs.xfm_file)
+        roll, pitch, yaw, dS, dL, dP = ras_to_volreg(hmc.matrix, boldref, degrees=False).T
+
+        params = pd.DataFrame(
+            {
+                'trans_x': -dL,
+                'trans_y': -dP,
+                'trans_z': dS,
+                'rot_x': -pitch,
+                'rot_y': -yaw,
+                'rot_z': roll,
+            }
+        )
+        params.to_csv(self._results['out_file'], sep='\t', index=False, na_rep='n/a')
+
+        return runtime
 
 
 class _MotionConfoundsInputSpec(BaseInterfaceInputSpec):
