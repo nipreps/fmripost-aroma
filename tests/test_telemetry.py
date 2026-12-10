@@ -204,6 +204,20 @@ def _crashing_build_workflow(config_file, retval):
     return retval
 
 
+class _SucceedingWorkflow:
+    """Stand-in for a built workflow whose execution succeeds."""
+
+    def run(self, **kwargs):
+        pass
+
+
+def _succeeding_build_workflow(config_file, retval):
+    """Stand-in for build_workflow that returns a workflow that runs without errors."""
+    retval['return_code'] = 0
+    retval['workflow'] = _SucceedingWorkflow()
+    return retval
+
+
 class _InlineProcess:
     """Run a multiprocessing target in this process."""
 
@@ -260,6 +274,28 @@ def _tracking_main(monkeypatch, tmp_path, build_workflow=_failing_build_workflow
     yield registered
 
 
+def _stub_outputs(monkeypatch):
+    """Skip the boilerplate, reports, and dataset files that main() writes after the workflow."""
+    from fmripost_aroma.cli import workflow
+    from fmripost_aroma.reports import core
+    from fmripost_aroma.utils import bids
+
+    monkeypatch.setattr(workflow, 'build_boilerplate', lambda *args: None)
+    monkeypatch.setattr(core, 'generate_reports', lambda **kwargs: [])
+    monkeypatch.setattr(run, '_fsl_version', lambda: None)
+    for func in ('write_derivative_description', 'write_model_files', 'write_bidsignore'):
+        monkeypatch.setattr(bids, func, lambda *args, **kwargs: None)
+
+
+def _final_breadcrumb(fake_migas):
+    """Return the keyword arguments of the last breadcrumb sent to migas."""
+    assert fake_migas.add_breadcrumb.call_args.args == (
+        'nipreps/fmripost-aroma',
+        fmripost_aroma.__version__,
+    )
+    return fake_migas.add_breadcrumb.call_args.kwargs
+
+
 def test_main_tracking_branch(monkeypatch, tmp_path, fake_telemetry):
     """main() sets up Sentry and migas when tracking is on, without sending real telemetry."""
     from fmripost_aroma.utils.docs import mock_config
@@ -273,7 +309,7 @@ def test_main_tracking_branch(monkeypatch, tmp_path, fake_telemetry):
     fake_sentry.init.assert_called_once()
     assert fake_sentry.init.call_args.kwargs['before_send'] is telemetry.before_send
     fake_migas.setup.assert_called_once_with(session_id='0123abcd-4567-89ef-0123-456789abcdef')
-    fake_migas.add_breadcrumb.assert_called_once_with(
+    assert fake_migas.add_breadcrumb.call_args_list[0] == mock.call(
         'nipreps/fmripost-aroma',
         fmripost_aroma.__version__,
         status='R',
@@ -281,29 +317,43 @@ def test_main_tracking_branch(monkeypatch, tmp_path, fake_telemetry):
     )
     # run.migas_exit reports the exit, so migas does not track it a second time
     fake_migas.track_exit.assert_not_called()
-    assert registered == [run.migas_exit]
+    # migas cannot send from an atexit hook, so main() reports the exit before it returns
+    assert registered == []
+    assert fake_migas.add_breadcrumb.call_count == 2
+    assert _final_breadcrumb(fake_migas) == {
+        'status': 'F',
+        'status_desc': 'Completed with exitcode 1',
+    }
 
-    # The registered exit hook reports the failure
-    fake_migas.add_breadcrumb.reset_mock()
-    monkeypatch.setattr(run, 'EXITCODE', 1)
-    run.migas_exit()
-    assert fake_migas.add_breadcrumb.call_args.kwargs['status'] == 'F'
+
+def test_main_reports_successful_run(monkeypatch, tmp_path, fake_telemetry):
+    """A run that finishes without errors is reported to migas as successful."""
+    from fmripost_aroma.utils.docs import mock_config
+
+    _, fake_migas = fake_telemetry
+    _stub_outputs(monkeypatch)
+    with (
+        mock_config(),
+        _tracking_main(
+            monkeypatch,
+            tmp_path,
+            build_workflow=_succeeding_build_workflow,
+        ) as registered,
+    ):
+        with pytest.raises(SystemExit) as excinfo:
+            run.main()
+
+    assert excinfo.value.code == 0
+    assert registered == []
+    assert _final_breadcrumb(fake_migas) == {'status': 'C', 'status_desc': 'Success'}
 
 
 def test_main_reports_failed_run(monkeypatch, tmp_path, fake_telemetry):
     """A run whose workflow fails to execute is reported to migas as failed, not successful."""
-    from fmripost_aroma.cli import workflow
-    from fmripost_aroma.reports import core
-    from fmripost_aroma.utils import bids
     from fmripost_aroma.utils.docs import mock_config
 
     _, fake_migas = fake_telemetry
-    monkeypatch.setattr(workflow, 'build_boilerplate', lambda *args: None)
-    monkeypatch.setattr(core, 'generate_reports', lambda **kwargs: [])
-    monkeypatch.setattr(run, '_fsl_version', lambda: None)
-    for func in ('write_derivative_description', 'write_model_files', 'write_bidsignore'):
-        monkeypatch.setattr(bids, func, lambda *args, **kwargs: None)
-
+    _stub_outputs(monkeypatch)
     with (
         mock_config(),
         _tracking_main(
@@ -318,37 +368,73 @@ def test_main_reports_failed_run(monkeypatch, tmp_path, fake_telemetry):
     assert excinfo.value.code == 1
     assert isinstance(excinfo.value.__context__, RuntimeError)
     assert run.EXITCODE == 1
-
-    # sys.exit() records no exception, so migas_exit must learn of the failure from EXITCODE
-    monkeypatch.delattr(sys, 'last_type', raising=False)
-    monkeypatch.delattr(sys, 'last_exc', raising=False)
-    fake_migas.add_breadcrumb.reset_mock()
-    run.migas_exit()
-    fake_migas.add_breadcrumb.assert_called_once_with(
-        'nipreps/fmripost-aroma',
-        fmripost_aroma.__version__,
-        status='F',
-        status_desc='Completed with exitcode 1',
-    )
+    assert _final_breadcrumb(fake_migas) == {
+        'status': 'F',
+        'status_desc': 'Completed with exitcode 1',
+    }
 
 
-def test_migas_exit_uncaught_exception(monkeypatch, fake_telemetry):
-    """migas_exit sends an uncaught exception as JSON-serializable strings."""
+def test_main_reports_uncaught_exception(monkeypatch, tmp_path, fake_telemetry):
+    """An exception that escapes the run is reported to migas and still propagates."""
+    from fmripost_aroma.utils.docs import mock_config
+
+    def _raising_build_workflow(config_file, retval):
+        raise OSError('No space left on device')
+
+    _, fake_migas = fake_telemetry
+    with (
+        mock_config(),
+        _tracking_main(
+            monkeypatch,
+            tmp_path,
+            build_workflow=_raising_build_workflow,
+        ),
+    ):
+        with pytest.raises(OSError, match='No space left on device'):
+            run.main()
+
+    assert _final_breadcrumb(fake_migas) == {
+        'status': 'F',
+        'status_desc': 'Finished with error(s)',
+        'error_type': 'OSError',
+        'error_desc': 'No space left on device',
+    }
+
+
+@pytest.mark.parametrize(
+    ('exc', 'expected'),
+    [
+        (None, {'status': 'C', 'status_desc': 'Success'}),
+        (SystemExit(0), {'status': 'C', 'status_desc': 'Success'}),
+        (SystemExit(None), {'status': 'C', 'status_desc': 'Success'}),
+        (SystemExit(70), {'status': 'F', 'status_desc': 'Completed with exitcode 70'}),
+        (KeyboardInterrupt(), {'status': 'S', 'status_desc': 'Suspended'}),
+        (
+            OSError('No space left on device'),
+            {
+                'status': 'F',
+                'status_desc': 'Finished with error(s)',
+                'error_type': 'OSError',
+                'error_desc': 'No space left on device',
+            },
+        ),
+    ],
+)
+def test_migas_exit_status(fake_telemetry, exc, expected):
+    """migas_exit reports how the run ended as JSON-serializable values."""
     import json
 
     _, fake_migas = fake_telemetry
-    error = OSError('No space left on device')
-    monkeypatch.setattr(sys, 'last_type', type(error), raising=False)
-    monkeypatch.setattr(sys, 'last_value', error, raising=False)
-    monkeypatch.setattr(run, 'EXITCODE', 0)
-
-    run.migas_exit()
-    fake_migas.add_breadcrumb.assert_called_once_with(
-        'nipreps/fmripost-aroma',
-        fmripost_aroma.__version__,
-        status='F',
-        status_desc='Finished with error(s)',
-        error_type='OSError',
-        error_desc='No space left on device',
-    )
+    run.migas_exit(exc)
+    assert _final_breadcrumb(fake_migas) == expected
     json.dumps(fake_migas.add_breadcrumb.call_args.kwargs)
+
+
+def test_migas_exit_send_failure(fake_telemetry):
+    """A failure to send the final breadcrumb does not change how the run ends."""
+    _, fake_migas = fake_telemetry
+    fake_migas.add_breadcrumb.side_effect = RuntimeError(
+        'cannot schedule new futures after interpreter shutdown'
+    )
+    run.migas_exit(SystemExit(0))
+    fake_migas.add_breadcrumb.assert_called_once()
