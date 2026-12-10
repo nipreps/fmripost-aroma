@@ -155,9 +155,9 @@ def init_ica_aroma_wf(
         The component classifications, as written to the output directory
     """
 
-    from fmriprep.interfaces.bids import BIDSURI
     from nipype.interfaces import fsl
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
+    from niworkflows.interfaces.bids import BIDSURI
 
     from fmripost_aroma.interfaces.confounds import ICAConfounds
     from fmripost_aroma.interfaces.nilearn import MeanImage, MedianValue
@@ -566,8 +566,8 @@ def init_denoise_wf(
         Workflow name; by default, derived from ``bold_file``.
 
     """
-    from fmriprep.interfaces.bids import BIDSURI
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
+    from niworkflows.interfaces.bids import BIDSURI
 
     from fmripost_aroma.interfaces.confounds import ICADenoise
     from fmripost_aroma.workflows.confounds import init_carpetplot_wf
