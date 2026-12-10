@@ -75,7 +75,8 @@ def main():
         from fmripost_aroma.utils.telemetry import sentry_setup, setup_migas
 
         sentry_setup()
-        setup_migas(init_ping=True)
+        # migas_exit reports the exit status, so migas does not need to track the exit too
+        setup_migas(init_ping=True, exit_ping=False)
         atexit.register(migas_exit)
 
     # CRITICAL Save the config to a file. This is necessary because the execution graph
@@ -229,7 +230,9 @@ def main():
                 f'Report generation failed for {failed_reports} subjects',
                 level='error',
             )
-        sys.exit(int((errno + len(failed_reports)) > 0))
+        # sys.exit() records no exception, so migas_exit learns of failures from EXITCODE
+        EXITCODE = int((errno + len(failed_reports)) > 0)
+        sys.exit(EXITCODE)
 
 
 def _fsl_version():
@@ -256,11 +259,12 @@ def migas_exit() -> None:
     migas_kwargs = {'status': 'C'}
     # `sys` will not have these attributes unless an error has been handled
     if hasattr(sys, 'last_type'):
+        # migas sends the breadcrumb as JSON, so the exception is sent as strings
         migas_kwargs = {
             'status': 'F',
             'status_desc': 'Finished with error(s)',
-            'error_type': sys.last_type,
-            'error_desc': sys.last_value,
+            'error_type': sys.last_type.__name__,
+            'error_desc': str(sys.last_value),
         }
     elif EXITCODE != 0:
         migas_kwargs.update(
