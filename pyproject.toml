@@ -232,6 +232,8 @@ markers = [
 ]
 env = [
     "RUNNING_PYTEST = 1",
+    # Released fMRIPrep reroutes warnings.warn to logging unless in development mode
+    "FMRIPREP_DEV = 1",
 ]
 
 [tool.codespell]
