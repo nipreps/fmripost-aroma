@@ -267,7 +267,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=master#2116561a31201741809081832ff98e6f59eb5e9f
+      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=main#2116561a31201741809081832ff98e6f59eb5e9f
       - pypi: git+https://github.com/nipreps/nipost?rev=main#b2564504bce4638e7bd847829b905baa2d32f545
       - pypi: git+https://github.com/nipreps/niworkflows?rev=main#e6a4a89378f098024197994137a70843a498a545
       - pypi: git+https://github.com/nipreps/smriprep?rev=master#df280b467158233aa99daf6b2b9cdcdd62dd4352
@@ -621,7 +621,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=master#2116561a31201741809081832ff98e6f59eb5e9f
+      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=main#2116561a31201741809081832ff98e6f59eb5e9f
       - pypi: git+https://github.com/nipreps/nipost?rev=main#b2564504bce4638e7bd847829b905baa2d32f545
       - pypi: git+https://github.com/nipreps/niworkflows?rev=main#e6a4a89378f098024197994137a70843a498a545
       - pypi: git+https://github.com/nipreps/smriprep?rev=master#df280b467158233aa99daf6b2b9cdcdd62dd4352
@@ -836,7 +836,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/python_abi-3.14-9_cp314.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=master#2116561a31201741809081832ff98e6f59eb5e9f
+      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=main#2116561a31201741809081832ff98e6f59eb5e9f
       - pypi: git+https://github.com/nipreps/nipost?rev=main#b2564504bce4638e7bd847829b905baa2d32f545
       - pypi: git+https://github.com/nipreps/niworkflows?rev=main#e6a4a89378f098024197994137a70843a498a545
       - pypi: git+https://github.com/nipreps/smriprep?rev=master#df280b467158233aa99daf6b2b9cdcdd62dd4352
@@ -1241,7 +1241,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=master#2116561a31201741809081832ff98e6f59eb5e9f
+      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=main#2116561a31201741809081832ff98e6f59eb5e9f
       - pypi: git+https://github.com/nipreps/nipost?rev=main#b2564504bce4638e7bd847829b905baa2d32f545
       - pypi: git+https://github.com/nipreps/niworkflows?rev=main#e6a4a89378f098024197994137a70843a498a545
       - pypi: git+https://github.com/nipreps/smriprep?rev=master#df280b467158233aa99daf6b2b9cdcdd62dd4352
@@ -1362,7 +1362,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/python_abi-3.14-9_cp314.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=master#2116561a31201741809081832ff98e6f59eb5e9f
+      - pypi: git+https://github.com/nipreps/fmriprep.git?rev=main#2116561a31201741809081832ff98e6f59eb5e9f
       - pypi: git+https://github.com/nipreps/nipost?rev=main#b2564504bce4638e7bd847829b905baa2d32f545
       - pypi: git+https://github.com/nipreps/niworkflows?rev=main#e6a4a89378f098024197994137a70843a498a545
       - pypi: git+https://github.com/nipreps/smriprep?rev=master#df280b467158233aa99daf6b2b9cdcdd62dd4352
@@ -7493,7 +7493,7 @@ packages:
   requires_dist:
   - click
   - codecarbon>=2
-  - fmriprep @ git+https://github.com/nipreps/fmriprep.git@master
+  - fmriprep @ git+https://github.com/nipreps/fmriprep.git@main
   - h5py
   - matplotlib>=3.10
   - migas>=0.4.0
@@ -7520,7 +7520,7 @@ packages:
   - toml>=0.10
   - typer>=0.4.1
   requires_python: '>=3.13'
-- pypi: git+https://github.com/nipreps/fmriprep.git?rev=master#2116561a31201741809081832ff98e6f59eb5e9f
+- pypi: git+https://github.com/nipreps/fmriprep.git?rev=main#2116561a31201741809081832ff98e6f59eb5e9f
   name: fmriprep
   version: 26.0.0.dev178+g2116561a3
   requires_dist:
