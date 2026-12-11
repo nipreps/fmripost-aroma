@@ -174,7 +174,7 @@ def fieldmap_estimator_methods(
         raise ValueError(
             f'The raw sources of fieldmap {fmap_id} match several estimators: '
             f'{", ".join(estimator.bids_id for estimator in matches)}. '
-            'Set --fmap-jacobian on or off.'
+            'Use --force fmap-jacobian or --ignore fmap-jacobian.'
         )
 
     return {fmap_id: matches[0].method} if matches else {}

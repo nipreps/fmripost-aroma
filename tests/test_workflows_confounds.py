@@ -392,7 +392,7 @@ def build_single_run_wf(
         config.execution.bids_filters = None
         config.workflow.denoise_method = ['nonaggr']
         config.workflow.dummy_scans = None
-        config.workflow.force_resample = force_resample
+        config.workflow.force = ['resample'] if force_resample else []
         config.workflow.melodic_dim = -200
         config.workflow.err_on_warn = False
         config.nipype.omp_nthreads = 1

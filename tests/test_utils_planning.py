@@ -10,6 +10,7 @@ from fmripost_aroma.utils.planning import (
     RunPlan,
     compute_tzero,
     newest_fmriprep_configs,
+    override_from,
     plan_run,
     resolve_dummy_scans,
     resolve_jacobian,
@@ -703,7 +704,7 @@ def test_stc_sources_disagree(sidecar, workflow):
 
 
 def test_stc_no_source():
-    with pytest.raises(ValueError, match='Set --fmriprep-stc on or off'):
+    with pytest.raises(ValueError, match='Use --force slicetiming or --ignore slicetiming'):
         resolve_stc({'SliceTiming': SLICE_TIMING})
 
 
@@ -913,3 +914,22 @@ def test_jacobian_estimator_methods_are_lazy():
 
     for override in ('on', 'off'):
         resolve_jacobian('pepolar', estimator_methods=_fail, override=override)
+
+
+@pytest.mark.parametrize(
+    ('force', 'ignore', 'expected'),
+    [
+        (None, None, 'auto'),
+        ([], [], 'auto'),
+        (['resample'], ['fmap-jacobian'], 'auto'),
+        (['resample', 'slicetiming'], None, 'on'),
+        (None, ['slicetiming'], 'off'),
+    ],
+)
+def test_override_from(force, ignore, expected):
+    assert override_from('slicetiming', force=force, ignore=ignore) == expected
+
+
+def test_override_from_conflict():
+    with pytest.raises(ValueError, match='Cannot both force and ignore'):
+        override_from('fmap-jacobian', force=['fmap-jacobian'], ignore=['fmap-jacobian'])

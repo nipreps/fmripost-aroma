@@ -399,7 +399,7 @@ def test_single_run_wf_space_wiring(tmp_path, monkeypatch, force_resample):
     )
 
     # No fMRIPrep record says whether the run was slice-timing corrected
-    monkeypatch.setattr(config.workflow, 'fmriprep_stc', 'off')
+    monkeypatch.setattr(config.workflow, 'ignore', ['slicetiming'])
     boldref = str(tmp_path / 'hmc_boldref.nii.gz')
     workflow, series, _ = build_single_run_wf(
         tmp_path,

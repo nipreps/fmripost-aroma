@@ -39,6 +39,31 @@ from fmripost_aroma.utils.collect import (
 #: Overrides for decisions normally read from fMRIPrep's records
 Override = Literal['auto', 'on', 'off']
 
+
+def override_from(name: str, *, force=None, ignore=None) -> Override:
+    """Turn ``--force``/``--ignore`` selections into an override of ``name``.
+
+    Examples
+    --------
+    >>> override_from('slicetiming', force=['resample', 'slicetiming'])
+    'on'
+    >>> override_from('fmap-jacobian', ignore=['fmap-jacobian'])
+    'off'
+    >>> override_from('slicetiming', force=['fmap-jacobian'], ignore=None)
+    'auto'
+
+    """
+    forced = name in (force or ())
+    ignored = name in (ignore or ())
+    if forced and ignored:
+        raise ValueError(f'Cannot both force and ignore {name!r}.')
+
+    if forced:
+        return 'on'
+
+    return 'off' if ignored else 'auto'
+
+
 #: Nonstandard spaces whose target grid is the anatomical reference
 ANAT_SPACES = ('T1w', 'anat')
 #: Nonstandard spaces whose target grid is the run's coregistration BOLD reference
@@ -824,7 +849,7 @@ def resolve_stc(
         raise ValueError(
             'Cannot tell whether fMRIPrep slice-timing corrected this run: no preprocessed '
             'BOLD sidecar records it and no fmriprep.toml matches the run. '
-            'Set --fmriprep-stc on or off.'
+            'Use --force slicetiming or --ignore slicetiming.'
         )
 
     if from_sidecars is not None and from_configs is not None:
@@ -840,7 +865,7 @@ def resolve_stc(
                 f'correction: sidecars say applied={from_sidecars[0]}, '
                 f'StartTime={from_sidecars[1]}; fmriprep.toml implies '
                 f'applied={from_configs[0]}, StartTime={from_configs[1]}. '
-                'Set --fmriprep-stc on or off.'
+                'Use --force slicetiming or --ignore slicetiming.'
             )
 
     apply, tzero = from_sidecars if from_sidecars is not None else from_configs
@@ -912,7 +937,8 @@ def _stc_from_configs(
         # sidecar writer treats a single value as missing; neither is reliable here.
         raise ValueError(
             'The raw BOLD metadata have a single-value SliceTiming, for which fMRIPrep '
-            'records slice-timing correction inconsistently. Set --fmriprep-stc on or off.'
+            'records slice-timing correction inconsistently. '
+            'Use --force slicetiming or --ignore slicetiming.'
         )
 
     slice_time_ref = agreed_setting(configs, 'workflow', 'slice_time_ref', 0.5)
@@ -1055,7 +1081,8 @@ def resolve_jacobian(
     if not fmriprep_configs:
         raise ValueError(
             'Cannot tell whether fMRIPrep applied Jacobian modulation with fieldmap '
-            f'{fmap_id}: no fmriprep.toml matches the run. Set --fmap-jacobian on or off.'
+            f'{fmap_id}: no fmriprep.toml matches the run. '
+            'Use --force fmap-jacobian or --ignore fmap-jacobian.'
         )
 
     if 'fmap-jacobian' in agreed_setting(
@@ -1075,7 +1102,8 @@ def resolve_jacobian(
     if fmap_id not in methods:
         raise ValueError(
             f'Fieldmap {fmap_id} does not match any estimator fMRIPrep would find '
-            f'({", ".join(sorted(methods)) or "none"}). Set --fmap-jacobian on or off.'
+            f'({", ".join(sorted(methods)) or "none"}). '
+            'Use --force fmap-jacobian or --ignore fmap-jacobian.'
         )
 
     method = methods[fmap_id]

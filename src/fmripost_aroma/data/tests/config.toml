@@ -25,6 +25,8 @@ write_graph = false
 
 [workflow]
 err_on_warn = false
+force = []
+ignore = []
 melodic_dim = -200
 denoise_method = ["nonaggr", "orthaggr"]
 cifti_output = false
