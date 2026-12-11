@@ -20,7 +20,7 @@ classifiers = [
 dependencies = [
   "click",
   "codecarbon >= 2",
-  "fmriprep @ git+https://github.com/nipreps/fmriprep.git@master",
+  "fmriprep @ git+https://github.com/nipreps/fmriprep.git@main",
   "h5py",
   "matplotlib >= 3.10",
   "migas >= 0.4.0",
