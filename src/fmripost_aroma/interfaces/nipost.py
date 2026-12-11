@@ -142,9 +142,6 @@ class NiPostResample(SimpleInterface):
                 flip = (axcodes[pe_axis] in 'LPI') ^ pe_dir.endswith('-')
                 nvols = source.shape[3] if source.ndim > 3 else 1
                 pe_info = [(pe_axis, -ro_time if flip else ro_time)] * nvols
-            else:
-                # nipost >= 0.4 refuses a fieldmap without pe_info
-                fieldmap = gradient = None
 
         resampled = resample_image(
             source=source,
