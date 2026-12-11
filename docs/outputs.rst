@@ -105,7 +105,7 @@ Its JSON sidecar records how the series was made:
 ``SliceTimingCorrectionSource``
     For a generated series, where the slice-timing decision came from:
     *fMRIPrep*'s sidecars (``sidecars``), its ``fmriprep.toml`` (``fmriprep.toml``),
-    or ``--fmriprep-stc`` (``override``).
+    or ``--force slicetiming``/``--ignore slicetiming`` (``override``).
 ``JacobianModulated``, ``JacobianModulationSource``
     For a generated series that was corrected with a fieldmap, whether the correction
     was modulated by the Jacobian of the fieldmap, and where that decision came from.

@@ -395,22 +395,33 @@ def _build_parser(**kwargs):
         ),
     )
     g_resample.add_argument(
-        '--force-resample',
-        action='store_true',
-        default=False,
+        '--ignore',
+        required=False,
+        action='store',
+        nargs='+',
+        default=[],
+        choices=['slicetiming', 'fmap-jacobian'],
         help=(
-            'Generate every output from the raw BOLD series, even those fMRIPrep wrote, '
-            'so that all outputs come from one resampling pipeline.'
+            'Skip selected processing steps when generating outputs from the raw BOLD '
+            "series, whatever fMRIPrep's records say (a space delimited list).\n"
+            ' * slicetiming: do not slice-timing correct the raw BOLD series\n'
+            ' * fmap-jacobian: do not modulate fieldmap correction by the Jacobian'
         ),
     )
     g_resample.add_argument(
-        '--fmriprep-stc',
+        '--force',
+        required=False,
         action='store',
-        choices=['auto', 'on', 'off'],
-        default='auto',
+        nargs='+',
+        default=[],
+        choices=['resample', 'slicetiming', 'fmap-jacobian'],
         help=(
-            'Whether fMRIPrep applied slice-timing correction. "auto" (default) reads it '
-            'from fMRIPrep\'s outputs; "on" corrects to --slice-time-ref.'
+            'Force selected processing choices, overriding automatic selections '
+            '(a space delimited list).\n'
+            ' * resample: generate every output from the raw BOLD series, even those '
+            'fMRIPrep wrote, so that all outputs come from one resampling pipeline\n'
+            ' * slicetiming: slice-timing correct the raw BOLD series to --slice-time-ref\n'
+            ' * fmap-jacobian: modulate fieldmap correction by the Jacobian'
         ),
     )
     g_resample.add_argument(
@@ -420,20 +431,10 @@ def _build_parser(**kwargs):
         default=0.5,
         type=SliceTimeRef,
         help=(
-            'With --fmriprep-stc on: the time of the reference slice to correct BOLD values '
+            'With --force slicetiming: the time of the reference slice to correct BOLD values '
             'to, as a fraction of acquisition time. 0 indicates the start, 0.5 the '
             'midpoint, and 1 the end of acquisition. The alias `start` corresponds to 0, '
             'and `middle` to 0.5. The default value is 0.5.'
-        ),
-    )
-    g_resample.add_argument(
-        '--fmap-jacobian',
-        action='store',
-        choices=['auto', 'on', 'off'],
-        default='auto',
-        help=(
-            'Whether fMRIPrep modulated fieldmap correction by the Jacobian. "auto" '
-            "(default) reads it from fMRIPrep's run configuration and fieldmaps."
         ),
     )
     g_conf.add_argument(
@@ -690,6 +691,15 @@ def parse_args(args=None, namespace=None):
         config.execution.log_level = int(max(25 - 5 * opts.verbose_count, logging.DEBUG))
 
     config.from_dict(settings, init=['nipype'])
+
+    # Consistency checks
+    conflicts = set(config.workflow.force or ()) & set(config.workflow.ignore or ())
+    if conflicts:
+        names = ', '.join(f'`{name}`' for name in sorted(conflicts))
+        parser.error(
+            f'Cannot force and ignore {names} at the same time. '
+            'Remove them from either the `--force` or the `--ignore` option.'
+        )
 
     if not config.execution.notrack:
         import importlib.util

@@ -83,8 +83,8 @@ def test_ds000005_minimal_and_raw(ds000005, output_dir, working_dir, tmp_path):
         '--work-dir',
         str(working_dir),
         # fMRIPrep 23.2.2 wrote no fmriprep.toml to say whether it corrected slice timing
-        '--fmriprep-stc',
-        'off',
+        '--ignore',
+        'slicetiming',
         *DENOISING,
         *FAST_MELODIC,
     ]

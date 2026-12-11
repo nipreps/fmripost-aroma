@@ -377,7 +377,7 @@ def init_single_run_wf(bold_file):
         output_spaces,
         has_raw_bold=bool(config.execution.derivatives),
         multi_echo=multi_echo,
-        force_resample=config.workflow.force_resample,
+        force_resample='resample' in (config.workflow.force or ()),
     )
 
     # Run ICA-AROMA
@@ -912,6 +912,7 @@ def _resolve_generation(*, bold_file, metadata, run_inputs, fmriprep_dirs):
     from fmripost_aroma.utils import fmriprep_records as records
     from fmripost_aroma.utils.planning import (
         agreed_setting,
+        override_from,
         resolve_dummy_scans,
         resolve_jacobian,
         resolve_stc,
@@ -927,7 +928,11 @@ def _resolve_generation(*, bold_file, metadata, run_inputs, fmriprep_dirs):
         metadata,
         preproc_sidecars=records.load_sidecars(run_inputs.preproc_sidecars),
         fmriprep_configs=configs,
-        override=config.workflow.fmriprep_stc,
+        override=override_from(
+            'slicetiming',
+            force=config.workflow.force,
+            ignore=config.workflow.ignore,
+        ),
         slice_time_ref=config.workflow.slice_time_ref,
     )
     log.info(
@@ -957,7 +962,11 @@ def _resolve_generation(*, bold_file, metadata, run_inputs, fmriprep_dirs):
             configs=configs,
         ),
         fmriprep_configs=configs,
-        override=config.workflow.fmap_jacobian,
+        override=override_from(
+            'fmap-jacobian',
+            force=config.workflow.force,
+            ignore=config.workflow.ignore,
+        ),
     )
     log.info(f'Jacobian modulation ({jacobian.source}): {jacobian.apply}')
 

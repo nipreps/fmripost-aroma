@@ -534,12 +534,12 @@ def test_boilerplate_names_nipost_and_sdc(touched):
         (NO_STC, 'not slice-time corrected, as *fMRIPrep* had not corrected it.'),
         (
             StcDecision(apply=False, tzero=None, slice_timing=None, source='override'),
-            'not slice-time corrected, as requested with `--fmriprep-stc off`.',
+            'not slice-time corrected, as requested with `--ignore slicetiming`.',
         ),
         (STC, 'corrected to 0.75s with `3dTshift` from AFNI [@afni, RRID:SCR_005927], as by'),
         (
             StcDecision(apply=True, tzero=0.75, slice_timing=STC.slice_timing, source='override'),
-            'as requested with `--fmriprep-stc on`.',
+            'as requested with `--force slicetiming`.',
         ),
     ],
 )

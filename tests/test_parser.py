@@ -11,26 +11,24 @@ def _parse(tmp_path, *args):
 
 def test_resampling_defaults(tmp_path):
     opts = _parse(tmp_path)
-    assert opts.force_resample is False
-    assert opts.fmriprep_stc == 'auto'
-    assert opts.fmap_jacobian == 'auto'
+    assert opts.force == []
+    assert opts.ignore == []
     assert opts.slice_time_ref == 0.5
 
 
 def test_resampling_options(tmp_path):
     opts = _parse(
         tmp_path,
-        '--force-resample',
-        '--fmriprep-stc',
-        'on',
-        '--fmap-jacobian',
-        'off',
+        '--force',
+        'resample',
+        'slicetiming',
+        '--ignore',
+        'fmap-jacobian',
         '--slice-time-ref',
         '0.25',
     )
-    assert opts.force_resample is True
-    assert opts.fmriprep_stc == 'on'
-    assert opts.fmap_jacobian == 'off'
+    assert opts.force == ['resample', 'slicetiming']
+    assert opts.ignore == ['fmap-jacobian']
     assert opts.slice_time_ref == 0.25
 
 
@@ -44,9 +42,12 @@ def test_slice_time_ref_aliases(tmp_path, value, expected):
     [
         ['--slice-time-ref', 'end'],
         ['--slice-time-ref', '1.5'],
-        ['--fmriprep-stc', 'maybe'],
-        # Replaced by the options above: fMRIPrep's records decide
-        ['--ignore', 'slicetiming'],
+        ['--force', 'bbr'],
+        ['--ignore', 'fieldmaps'],
+        # Replaced by --force and --ignore
+        ['--force-resample'],
+        ['--fmriprep-stc', 'on'],
+        ['--fmap-jacobian', 'off'],
     ],
 )
 def test_invalid_options(tmp_path, args):
@@ -395,3 +396,16 @@ def test_raw_derivatives_validation_no_t1w(tmp_path, restore_config, monkeypatch
     _config_parse(tmp_path, '-d', f'fmriprep={fmriprep_dir}')
     assert len(validator_configs) == 1
     assert 'NO_T1W' not in validator_configs[0]['error']
+
+
+@pytest.mark.parametrize('name', ['slicetiming', 'fmap-jacobian'])
+def test_force_and_ignore_conflict(tmp_path, restore_config, name):
+    with pytest.raises(SystemExit):
+        _config_parse(tmp_path, '--force', name, '--ignore', name)
+
+
+def test_force_and_ignore_stored(tmp_path, restore_config):
+    config = restore_config
+    _config_parse(tmp_path, '--force', 'resample', 'fmap-jacobian', '--ignore', 'slicetiming')
+    assert config.workflow.force == ['resample', 'fmap-jacobian']
+    assert config.workflow.ignore == ['slicetiming']
