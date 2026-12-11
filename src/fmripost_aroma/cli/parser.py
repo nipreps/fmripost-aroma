@@ -225,8 +225,9 @@ def _build_parser(**kwargs):
         action='store_true',
         default=False,
         help=(
-            'Raise an error if ICA-AROMA does not produce sensible output '
-            '(e.g., if all the components are classified as signal or noise)'
+            "Raise an error, instead of a warning, when fMRIPost-AROMA's checks of "
+            'its inputs or outputs fail, e.g., if ICA-AROMA does not produce sensible '
+            'output (all the components are classified as signal or noise)'
         ),
     )
     g_aroma.add_argument(
@@ -390,8 +391,9 @@ def _build_parser(**kwargs):
             'Outputs fMRIPrep did not write are generated from the raw BOLD series, '
             'replaying what fMRIPrep did: slice-timing correction, and fieldmap correction '
             'with or without Jacobian modulation. These decisions are read from '
-            "fMRIPrep's outputs and run configuration (fmriprep.toml); the options below "
-            'only override them when those records are missing or ambiguous.'
+            "fMRIPrep's outputs and run configuration (fmriprep.toml), and fMRIPrep's "
+            'defaults are assumed when it left no record of them. The options below '
+            'override them.'
         ),
     )
     g_resample.add_argument(
@@ -431,10 +433,11 @@ def _build_parser(**kwargs):
         default=0.5,
         type=SliceTimeRef,
         help=(
-            'With --force slicetiming: the time of the reference slice to correct BOLD values '
-            'to, as a fraction of acquisition time. 0 indicates the start, 0.5 the '
-            'midpoint, and 1 the end of acquisition. The alias `start` corresponds to 0, '
-            'and `middle` to 0.5. The default value is 0.5.'
+            'With --force slicetiming, or when fMRIPrep left no record of its slice-timing '
+            'correction: the time of the reference slice to correct BOLD values to, as a '
+            'fraction of acquisition time. 0 indicates the start, 0.5 the midpoint, and 1 '
+            'the end of acquisition. The alias `start` corresponds to 0, and `middle` to '
+            '0.5. The default value is 0.5.'
         ),
     )
     g_conf.add_argument(
@@ -446,9 +449,10 @@ def _build_parser(**kwargs):
             '``<SPACE>[:cohort-<label>][:res-<resolution>]``, where ``<SPACE>`` is a '
             'TemplateFlow template; without ``res``, the template is sampled at the '
             'resolution of the BOLD series. The nonstandard spaces ``T1w``/``anat`` (the '
-            'anatomical reference) and ``func``/``run`` (the BOLD reference) are also '
-            "supported. Each space is collected from fMRIPrep's outputs, or generated from "
-            'the raw BOLD series (see "Options for resampling the raw BOLD series"). '
+            'anatomical reference) and ``func``/``run``/``boldref`` (the BOLD reference) '
+            "are also supported. Each space is collected from fMRIPrep's outputs, or "
+            'generated from the raw BOLD series (see "Options for resampling the raw BOLD '
+            'series"). '
             'The default is ``MNI152NLin6Asym:res-2``, the space ICA-AROMA runs in. '
             'Without any value, no denoised series are written. '
             'For details, see https://fmriprep.readthedocs.io/en/'
@@ -761,10 +765,10 @@ def parse_args(args=None, namespace=None):
 
     # Ensure input and output folders are not the same
     if output_dir == bids_dir:
+        recommended_path = bids_dir / 'derivatives' / f'fmripost_aroma-{version.split("+")[0]}'
         parser.error(
             'The selected output folder is the same as the input BIDS folder. '
-            'Please modify the output path '
-            f'(suggestion: {bids_dir / "derivatives" / "fmripost_aroma-" + version.split("+")[0]}.'
+            f'Please modify the output path (suggestion: {recommended_path}.'
         )
 
     if bids_dir in work_dir.parents:

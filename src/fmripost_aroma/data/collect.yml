@@ -1,19 +1,21 @@
 # nipost spec for the fMRIPrep derivatives fMRIPost-AROMA collects beyond nipost's
-# bundled "func" and "fmap" specs. See fmripost_aroma.utils.collect.
+# bundled "func", "anat" and "fmap" specs. See fmripost_aroma.utils.collect.
 #
 # Entity names follow niworkflows' nipreps.json, which nipost uses to index datasets:
 # "resolution" (not "res"), and "cohort" is an integer.
 
-# The runs to process in derivatives-only mode: preprocessed BOLD in the space
-# ICA-AROMA requires.
+# The runs to process in derivatives-only mode: preprocessed BOLD in the pipeline's
+# processing space (fmripost_aroma.utils.processing.PROCESSING_SPACE), bound as
+# in the "space" group below.
 runs:
   queries:
-    preproc_mni6:
+    bold:
       entities:
         - datatype: func
           echo: null
-          space: MNI152NLin6Asym
-          resolution: ["2", "02"]
+          space: "{space}"
+          resolution: ["{res}", "{res_alt}"]
+          cohort: "{cohort}"
           desc: preproc
           suffix: bold
           extension: [.nii.gz, .nii]
@@ -44,7 +46,7 @@ func:
           extension: [.nii.gz, .nii]
     # Sidecars of every preprocessed BOLD series of the run, in any space,
     # which record whether fMRIPrep applied slice-timing correction. The single echoes
-    # of a multi-echo run (--me-output-echos) are not the series fMRIPost-AROMA uses.
+    # of a multi-echo run (--me-output-echos) are not collected here.
     preproc_sidecars:
       entities:
         - datatype: func
@@ -94,7 +96,8 @@ space:
           extension: [.nii.gz, .nii]
 
 # fMRIPrep's CIFTI dense time series (--cifti-output), at every grayordinate density.
-# fMRIPost-AROMA cannot generate it, so it is denoised only when fMRIPrep wrote it.
+# It is only collected when a grayordinate density is requested (--cifti-output),
+# and only used when fMRIPrep wrote it: it is never generated.
 # The density is selected from the file names: nipreps.json parses "density" with
 # the pattern of "res", so it cannot be queried.
 cifti:

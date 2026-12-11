@@ -582,17 +582,18 @@ class workflow(_Config):
     """Configure the particular execution graph of this workflow."""
 
     err_on_warn = False
-    """Cast AROMA warnings to errors."""
+    """Raise an error, instead of a warning, when the pipeline's checks of its inputs
+    or outputs fail (ICA-AROMA's classification checks included)."""
     melodic_dim = None
     """Number of ICA components to be estimated by MELODIC
     (positive = exact, negative = maximum)."""
     denoise_method = None
     """Denoising strategy to be used."""
-    force = None
+    force = []
     """Force selected processing choices: ``resample`` (generate every output from the
     raw BOLD series, even those fMRIPrep wrote), ``slicetiming`` or ``fmap-jacobian``
     (apply them whatever fMRIPrep's records say)."""
-    ignore = None
+    ignore = []
     """Ignore selected aspects of the input dataset: ``slicetiming`` or
     ``fmap-jacobian`` (do not apply them, whatever fMRIPrep's records say)."""
     cifti_output = None
@@ -827,17 +828,21 @@ def init_spaces(checkpoint=True):
     """Initialize the :attr:`~workflow.spaces` setting."""
     from niworkflows.utils.spaces import Reference, SpatialReferences
 
-    # Without --output-spaces, denoise in the space ICA-AROMA runs in. An empty
+    from fmripost_aroma.utils.processing import DEFAULT_OUTPUT_SPACES
+
+    # Without --output-spaces, denoise in the default spaces. An empty
     # --output-spaces (already checkpointed by OutputReferencesAction) means no outputs.
     spaces = execution.output_spaces
     if spaces is None:
-        spaces = SpatialReferences([Reference('MNI152NLin6Asym', {'res': '2'})])
+        spaces = SpatialReferences(
+            [Reference(space, dict(spec)) for space, spec in DEFAULT_OUTPUT_SPACES]
+        )
     elif not isinstance(spaces, SpatialReferences):
         spaces = SpatialReferences(
             [ref for s in spaces.split(' ') if s for ref in Reference.from_string(s)]
         )
 
-    # The cached references are the output spaces (see workflows.base.get_output_spaces)
+    # The cached references are the output spaces (see utils.planning.get_output_spaces)
     if checkpoint and not spaces.is_cached():
         spaces.checkpoint()
 

@@ -35,4 +35,5 @@ Workflows
 ---------
 
 .. automodule:: fmripost_aroma.workflows.base
+.. automodule:: fmripost_aroma.workflows.runs
 .. automodule:: fmripost_aroma.workflows.aroma

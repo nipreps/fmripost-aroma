@@ -17,6 +17,7 @@ def feature_time_series(
     mixing: np.ndarray,
     motpars: np.ndarray,
     random_state: int | np.random.Generator | None = None,
+    err_on_warn: bool = False,
 ):
     """Extract maximum motion parameter correlation scores from components.
 
@@ -36,6 +37,9 @@ def feature_time_series(
         Seed or generator for drawing the random subsets of volumes.
         The same seed gives the same feature scores.
         If None, fresh entropy from the operating system is used.
+    err_on_warn : bool, optional
+        Raise a :obj:`RuntimeError`, instead of logging a warning, if the feature is
+        undefined (NaN) for any component.
 
     Returns
     -------
@@ -136,12 +140,16 @@ def feature_time_series(
     max_RP_corr[is_defined] = np.nanmean(max_correlations[:, is_defined], axis=0)
     if not np.all(is_defined):
         undefined = np.flatnonzero(~is_defined) + 1
-        LGR.warning(
+        message = (
             'The maximum motion parameter correlation (max_RP_corr) is undefined (NaN) for '
             f'component(s) {", ".join(map(str, undefined))}, so the hyperplane criterion '
             'cannot classify them. Check the motion parameters and the mixing matrix '
             'for constant columns.'
         )
+        if err_on_warn:
+            raise RuntimeError(f'{message} (raised because of --error-on-warnings)')
+
+        LGR.warning(message)
 
     metric_df = pd.DataFrame(data=max_RP_corr, columns=['max_RP_corr'])
     return metric_df, metric_metadata

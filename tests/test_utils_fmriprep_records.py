@@ -362,3 +362,15 @@ def test_fieldmap_estimator_methods_settings(monkeypatch):
     assert calls[0]['force_syn'] is False
     assert calls[0]['filters'] is None
     assert calls[0]['session_id'] is None
+
+
+def test_find_fmriprep_configs_skips_unreadable(tmp_path):
+    """A configuration without content (e.g., a DataLad annex link) is skipped."""
+    fmriprep = tmp_path / 'fmriprep'
+    _write_toml(fmriprep / 'sub-01/log/aaa/fmriprep.toml', ['sub-01'])
+    missing = fmriprep / 'sub-01/log/bbb/fmriprep.toml'
+    missing.parent.mkdir(parents=True)
+    missing.symlink_to(tmp_path / 'annex' / 'missing')
+
+    configs = records.find_fmriprep_configs([fmriprep], {'subject': '01', 'task': 'rest'})
+    assert list(configs) == [str(fmriprep / 'sub-01/log/aaa/fmriprep.toml')]

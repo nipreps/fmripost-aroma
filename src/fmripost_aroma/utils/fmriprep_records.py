@@ -15,12 +15,15 @@ These functions do the I/O the pure decision functions in
 from __future__ import annotations
 
 import json
+import logging
 import tomllib
 from collections.abc import Iterable, Mapping
 from functools import cache
 from pathlib import Path
 
 from fmripost_aroma.utils.planning import agreed_setting, select_fmriprep_configs
+
+LOGGER = logging.getLogger('nipype.workflow')
 
 
 def find_fmriprep_configs(
@@ -53,6 +56,11 @@ def find_fmriprep_configs(
     for fmriprep_dir in fmriprep_dirs:
         subject_dir = Path(fmriprep_dir) / f'sub-{subject}'
         for path in sorted(subject_dir.glob('**/log/*/fmriprep.toml')):
+            if not path.is_file():
+                # e.g., a DataLad dataset whose file content was not retrieved
+                LOGGER.warning(f'Skipping unreadable fMRIPrep configuration: {path}')
+                continue
+
             with path.open('rb') as fobj:
                 configs[str(path)] = tomllib.load(fobj)
 
