@@ -136,33 +136,6 @@ def _references(*specs):
     return SpatialReferences([ref for spec in specs for ref in Reference.from_string(spec)])
 
 
-def test_get_output_spaces():
-    from fmripost_aroma.workflows.base import get_output_spaces
-
-    spaces = _references('MNI152NLin2009cAsym:res-2', 'T1w', 'func')
-    spaces.checkpoint()
-    # References added after the checkpoint (e.g., for internal use) are not outputs
-    spaces += _references('MNI152NLin6Asym:res-1').references
-    assert get_output_spaces(spaces) == [
-        ('MNI152NLin2009cAsym', {'res': '2'}),
-        ('T1w', {}),
-        ('func', {}),
-    ]
-
-    # Before the checkpoint, every reference is an output
-    assert get_output_spaces(_references('MNI152NLin6Asym:res-2')) == [
-        ('MNI152NLin6Asym', {'res': '2'}),
-    ]
-
-    # An empty --output-spaces requests no outputs
-    empty = _references()
-    empty.checkpoint()
-    assert get_output_spaces(empty) == []
-
-    with pytest.raises(ValueError, match='fsaverage'):
-        get_output_spaces(_references('MNI152NLin6Asym:res-2', 'fsaverage:den-10k'))
-
-
 @pytest.mark.parametrize(
     ('specs', 'expected'),
     [
@@ -176,7 +149,7 @@ def test_get_output_spaces():
 )
 def test_get_output_spaces_drops_aliases(specs, expected):
     """Aliases would write the same files, so each is requested once."""
-    from fmripost_aroma.workflows.base import get_output_spaces
+    from fmripost_aroma.utils.planning import get_output_spaces
 
     assert get_output_spaces(_references(*specs)) == expected
 
@@ -240,8 +213,8 @@ def test_target_shape_bounds_sampling_reference(tmp_path, angle):
     """The memory estimate's grid is at least as large as GenerateSamplingReference's."""
     from niworkflows.interfaces.nibabel import GenerateSamplingReference
 
-    from fmripost_aroma.workflows.base import target_shape
     from fmripost_aroma.workflows.resampling import TargetGrid
+    from fmripost_aroma.workflows.runs import target_shape
 
     rotation = np.eye(4)
     rotation[:2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
@@ -309,11 +282,11 @@ def test_denoised_outputs_drop_source_entities(tmp_path):
 
 def test_space_slug():
     from fmripost_aroma.utils.planning import SpacePlan
-    from fmripost_aroma.workflows.base import _space_slug
+    from fmripost_aroma.workflows.runs import space_slug
 
     plan = SpacePlan('MNIPediatricAsym', {'cohort': '1', 'res': '2'}, 'collect', 'template')
-    assert _space_slug(plan) == 'MNIPediatricAsym_cohort_1_res_2'
-    assert _space_slug(SpacePlan('T1w', {}, 'collect', 'anat')) == 'T1w'
+    assert space_slug(plan) == 'MNIPediatricAsym_cohort_1_res_2'
+    assert space_slug(SpacePlan('T1w', {}, 'collect', 'anat')) == 'T1w'
 
 
 def _two_task_dataset(root, *, preprocessed):
@@ -352,7 +325,7 @@ def test_collect_bold_files_task_id(tmp_path, raw, task_id, bids_filters, expect
     from bids.layout import BIDSLayout, parse_file_entities
 
     from fmripost_aroma.utils.docs import mock_config as aroma_mock_config
-    from fmripost_aroma.workflows.base import collect_bold_files
+    from fmripost_aroma.workflows.runs import collect_bold_files
 
     root = tmp_path / 'data'
     # In raw+derivatives mode, the runs come from the raw dataset
@@ -465,7 +438,7 @@ def test_collect_bold_files_multi_echo(tmp_path, bids_filters):
     from niworkflows.utils.testing import generate_bids_skeleton
 
     from fmripost_aroma.utils.docs import mock_config as aroma_mock_config
-    from fmripost_aroma.workflows.base import collect_bold_files
+    from fmripost_aroma.workflows.runs import collect_bold_files
 
     root = tmp_path / 'data'
     func = [{'task': 'rest', 'suffix': 'bold'}]

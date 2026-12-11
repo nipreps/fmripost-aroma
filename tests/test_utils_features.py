@@ -206,6 +206,15 @@ def test_feature_time_series_warns_on_undefined_component(caplog):
     assert 'component(s) 2' in caplog.text
 
 
+def test_feature_time_series_raises_on_undefined_component():
+    """With --error-on-warnings, an undefined component is an error."""
+    motpars, mixing = _motion_and_mixing()
+    mixing[:, 1] = 0
+
+    with pytest.raises(RuntimeError, match=r'component\(s\) 2.*--error-on-warnings'):
+        feature_time_series(mixing, motpars, random_state=0, err_on_warn=True)
+
+
 def _component_maps_img(n_components, seed=0):
     """Small component maps on a coarse MNI-like grid."""
     rng = np.random.default_rng(seed)

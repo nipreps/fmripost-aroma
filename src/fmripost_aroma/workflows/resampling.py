@@ -125,11 +125,10 @@ def init_bold_minimal_wf(
 
     if not stc.apply:
         workflow.connect([(validate_bold, outputnode, [('out_file', 'bold_minimal')])])
-        reason = (
-            'as requested with `--ignore slicetiming`'
-            if stc.source == 'override'
-            else 'as *fMRIPrep* had not corrected it'
-        )
+        reason = {
+            'ignore': 'as requested with `--ignore slicetiming`',
+            'fmriprep defaults': 'as its metadata have no slice timing',
+        }.get(stc.source, 'as *fMRIPrep* had not corrected it')
         workflow.__desc__ = f'The raw BOLD series was not slice-time corrected, {reason}. '
         return workflow
 
@@ -159,11 +158,10 @@ def init_bold_minimal_wf(
         (validate_bold, copy_xform, [('out_file', 'hdr_file')]),
         (copy_xform, outputnode, [('out_file', 'bold_minimal')]),
     ])  # fmt:skip
-    reason = (
-        'as requested with `--force slicetiming`'
-        if stc.source == 'override'
-        else 'as by *fMRIPrep*'
-    )
+    reason = {
+        'force': 'as requested with `--force slicetiming`',
+        'fmriprep defaults': "following *fMRIPrep*'s default behavior",
+    }.get(stc.source, 'as by *fMRIPrep*')
     workflow.__desc__ = (
         f'The raw BOLD series was slice-time corrected to {stc.tzero:0.3g}s with '
         f'`3dTshift` from AFNI [@afni, RRID:SCR_005927], {reason}. '
@@ -304,8 +302,9 @@ def init_bold_resample_wf(
         (resample_mask, outputnode, [('out_file', 'bold_mask')]),
     ])  # fmt:skip
 
+    target_name = 'its BOLD reference' if plan.kind == 'func' else plan.key
     workflow.__desc__ = (
-        f'The BOLD series was resampled to {plan.key} in a single step with *nipost* '
+        f'The BOLD series was resampled to {target_name} in a single step with *nipost* '
         f'{_nipost_version()}, '
         f"combining {_chain_description(plan.kind)} with *fMRIPrep*'s transforms.{sdc}\n"
     )
@@ -328,7 +327,7 @@ def _chain_description(kind: str) -> str:
     if kind == 'anat':
         return 'head-motion correction and coregistration'
 
-    return 'head-motion correction, coregistration and spatial normalization'
+    return 'head-motion correction, coregistration, and spatial normalization'
 
 
 def _listify(value):

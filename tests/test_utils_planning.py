@@ -24,6 +24,19 @@ MNI09 = ('MNI152NLin2009cAsym', {})
 SLICE_TIMING = [0.0, 0.5, 1.0, 1.5]
 
 
+@pytest.fixture(autouse=True)
+def _processing_space(monkeypatch):
+    """Run these tests with the processing space of ICA-AROMA (MNI152NLin6Asym, 2 mm).
+
+    The shared modules are the same in every fMRIPost pipeline; only
+    :mod:`fmripost_aroma.utils.processing` differs, so it is pinned here.
+    """
+    from fmripost_aroma.utils import processing
+
+    monkeypatch.setattr(processing, 'PROCESSING_SPACE', ('MNI152NLin6Asym', {'res': '2'}))
+    monkeypatch.setattr(processing, 'REQUIRED_REFERENCES', ())
+
+
 def _run_inputs(**kwargs):
     """Return the inputs of a run with everything needed to generate any space."""
     values = {
@@ -176,9 +189,51 @@ def test_plan_generate_func(space):
     )
     plan = plan_run(run_inputs, [(space, {})], has_raw_bold=True)
 
-    func = next(p for p in plan.spaces if p.space == space)
+    # Every func-kind space is planned as "func"
+    func = next(p for p in plan.spaces if p.space == 'func')
     assert func.action == 'generate'
     assert func.kind == 'func'
+    assert not func.internal
+
+
+def test_plan_func_spaces_are_one_space():
+    run_inputs = _run_inputs(preproc=_preproc('MNI152NLin6Asym:res-2'))
+    plan = plan_run(
+        run_inputs,
+        [('func', {}), ('boldref', {}), ('run', {}), ('bold', {})],
+        has_raw_bold=True,
+    )
+    assert [p.key for p in plan.spaces] == ['func', 'MNI152NLin6Asym:res-2']
+
+
+def test_plan_func_processing_space(monkeypatch):
+    """A pipeline that runs in the BOLD reference plans it as "func", internal by default."""
+    from fmripost_aroma.utils import processing
+
+    monkeypatch.setattr(processing, 'PROCESSING_SPACE', ('boldref', {}))
+    plan = plan_run(_run_inputs(), [MNI6], has_raw_bold=True)
+    assert plan.processing.key == 'func'
+    assert plan.processing.internal
+    assert [p.key for p in plan.outputs] == ['MNI152NLin6Asym:res-2']
+
+
+def test_plan_required_references(monkeypatch):
+    """Required references are planned as internal unless requested."""
+    from fmripost_aroma.utils import processing
+
+    monkeypatch.setattr(processing, 'REQUIRED_REFERENCES', (MNI09,))
+    plan = plan_run(_run_inputs(), [('T1w', {})], has_raw_bold=True)
+    assert {p.key: p.internal for p in plan.spaces} == {
+        'T1w': False,
+        'MNI152NLin6Asym:res-2': True,
+        'MNI152NLin2009cAsym': True,
+    }
+
+    plan = plan_run(_run_inputs(), [MNI09], has_raw_bold=True)
+    assert {p.key: p.internal for p in plan.spaces} == {
+        'MNI152NLin2009cAsym': False,
+        'MNI152NLin6Asym:res-2': True,
+    }
 
 
 def test_plan_anat_requires_brain_mask():
@@ -703,9 +758,24 @@ def test_stc_sources_disagree(sidecar, workflow):
         )
 
 
-def test_stc_no_source():
-    with pytest.raises(ValueError, match='Use --force slicetiming or --ignore slicetiming'):
-        resolve_stc({'SliceTiming': SLICE_TIMING})
+def test_stc_no_source_defaults():
+    """Without fMRIPrep's records, its defaults apply: correct to slice_time_ref."""
+    decision = resolve_stc({'SliceTiming': SLICE_TIMING}, slice_time_ref=0.0)
+    assert decision.apply
+    assert decision.tzero == 0.0
+    assert decision.slice_timing == tuple(SLICE_TIMING)
+    assert decision.source == 'fmriprep defaults'
+
+
+def test_stc_no_source_no_slice_timing():
+    decision = resolve_stc({})
+    assert not decision.apply
+    assert decision.source == 'fmriprep defaults'
+
+
+def test_stc_no_source_single_value():
+    with pytest.raises(ValueError, match='single-value'):
+        resolve_stc({'SliceTiming': [0.0]})
 
 
 def test_stc_override_on():
@@ -718,7 +788,7 @@ def test_stc_override_on():
     assert decision.apply
     assert decision.tzero == 0.0
     assert decision.slice_timing == tuple(SLICE_TIMING)
-    assert decision.source == 'override'
+    assert decision.source == 'force'
 
 
 @pytest.mark.parametrize(
@@ -736,7 +806,7 @@ def test_stc_override_off():
         override='off',
     )
     assert not decision.apply
-    assert decision.source == 'override'
+    assert decision.source == 'ignore'
 
 
 def test_stc_unknown_override():
@@ -831,7 +901,7 @@ def test_jacobian_without_fieldmap(override):
 def test_jacobian_override(override, expected):
     decision = resolve_jacobian('unknown', override=override)
     assert decision.apply is expected
-    assert decision.source == 'override'
+    assert decision.source == ('force' if expected else 'ignore')
 
 
 @pytest.mark.parametrize(
@@ -871,9 +941,12 @@ def test_jacobian_ignored(fmap_id):
     assert decision.source == 'fmriprep.toml'
 
 
-def test_jacobian_without_configs():
-    with pytest.raises(ValueError, match='no fmriprep.toml matches'):
-        resolve_jacobian('pepolar', estimator_methods=METHODS)
+@pytest.mark.parametrize(('fmap_id', 'expected'), [('pepolar', True), ('syn', False)])
+def test_jacobian_without_configs(fmap_id, expected):
+    """Without fMRIPrep's configuration, its defaults apply: only for PEPOLAR."""
+    decision = resolve_jacobian(fmap_id, estimator_methods=METHODS)
+    assert decision.apply is expected
+    assert decision.source == 'fmriprep defaults'
 
 
 @pytest.mark.parametrize('methods', [METHODS, {}, None])
@@ -933,3 +1006,36 @@ def test_override_from(force, ignore, expected):
 def test_override_from_conflict():
     with pytest.raises(ValueError, match='Cannot both force and ignore'):
         override_from('fmap-jacobian', force=['fmap-jacobian'], ignore=['fmap-jacobian'])
+
+
+def _references(*specs):
+    from niworkflows.utils.spaces import Reference, SpatialReferences
+
+    return SpatialReferences([ref for spec in specs for ref in Reference.from_string(spec)])
+
+
+def test_get_output_spaces():
+    from fmripost_aroma.utils.planning import get_output_spaces
+
+    spaces = _references('MNI152NLin2009cAsym:res-2', 'T1w', 'func')
+    spaces.checkpoint()
+    # References added after the checkpoint (e.g., for internal use) are not outputs
+    spaces += _references('MNI152NLin6Asym:res-1').references
+    assert get_output_spaces(spaces) == [
+        ('MNI152NLin2009cAsym', {'res': '2'}),
+        ('T1w', {}),
+        ('func', {}),
+    ]
+
+    # Before the checkpoint, every reference is an output
+    assert get_output_spaces(_references('MNI152NLin6Asym:res-2')) == [
+        ('MNI152NLin6Asym', {'res': '2'}),
+    ]
+
+    # An empty --output-spaces requests no outputs
+    empty = _references()
+    empty.checkpoint()
+    assert get_output_spaces(empty) == []
+
+    with pytest.raises(ValueError, match='fsaverage'):
+        get_output_spaces(_references('MNI152NLin6Asym:res-2', 'fsaverage:den-10k'))

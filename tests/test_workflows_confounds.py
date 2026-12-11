@@ -54,7 +54,7 @@ def test_motion_confounds(tmp_path, dummy_scans):
 def test_motion_confounds_nss_used_by_get_nss(tmp_path):
     """The indicators give the same count back to fMRIPost-AROMA's own reader."""
     from fmripost_aroma.interfaces.confounds import MotionConfounds
-    from fmripost_aroma.workflows.base import get_nss
+    from fmripost_aroma.workflows.runs import get_nss
 
     _, motion_file, fd_file = _write_motion(tmp_path)
     result = MotionConfounds(
@@ -166,9 +166,7 @@ def test_carpetplot_motion_units(cifti_output):
         metadata={'RepetitionTime': 2.0},
         cifti_output=cifti_output,
     )
-    units = {
-        name: unit for name, unit, _ in workflow.get_node('conf_plot').inputs.confounds_list
-    }
+    units = {name: unit for name, unit, _ in workflow.get_node('conf_plot').inputs.confounds_list}
     assert units == {
         'trans_x': 'mm',
         'trans_y': 'mm',

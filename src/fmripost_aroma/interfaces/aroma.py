@@ -31,6 +31,11 @@ class _AROMAClassifierInputSpec(BaseInterfaceInputSpec):
             'correlation feature'
         ),
     )
+    err_on_warn = traits.Bool(
+        False,
+        usedefault=True,
+        desc='raise an error, instead of a warning, if a feature is undefined',
+    )
 
 
 class _AROMAClassifierOutputSpec(TraitedSpec):
@@ -79,6 +84,7 @@ class AROMAClassifier(SimpleInterface):
             mixing,
             motion_params,
             random_state=seed,
+            err_on_warn=self.inputs.err_on_warn,
         )
         features_df = pd.concat([features_df, ts_df], axis=1)
         metric_metadata.update(ts_metadata)

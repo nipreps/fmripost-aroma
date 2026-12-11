@@ -21,9 +21,9 @@ dependencies = [
   "click",
   "codecarbon >= 2",
   "fmriprep >= 26.0.0rc1",
-  "h5py",
   "matplotlib >= 3.10",
   "migas >= 0.4.0",
+  "msgspec >= 0.19",
   "nibabel >= 5.3",
   "nilearn >= 0.12.1",
   "nipost[bids] >= 0.4",
@@ -46,7 +46,6 @@ dependencies = [
   "smriprep >= 0.21.0",
   "templateflow >= 25.0",
   "toml >= 0.10",
-  "typer >= 0.4.1",
 ]
 dynamic = ["version"]
 
@@ -151,7 +150,6 @@ nodejs = ">=20"
 pandoc = ">=3"
 # Installed from conda; keep in sync with project.dependencies so the min
 # environment can resolve with lowest-direct
-h5py = "*"
 matplotlib = ">=3.10"
 nibabel = ">=5.3"
 numpy = ">=2.2"
@@ -159,7 +157,9 @@ packaging = ">=24.2"
 pandas = ">=2.3"
 pyyaml = ">=6.0.2"
 scipy = ">=1.15"
-# Indirect dependencies, but built against numpy (SPEC 0 floors)
+# Indirect dependencies, but built against numpy (SPEC 0 floors);
+# h5py is required by nitransforms
+h5py = "*"
 scikit-image = ">=0.25"
 scikit-learn = ">=1.6"
 

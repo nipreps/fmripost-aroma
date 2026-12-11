@@ -11,7 +11,8 @@ from fmripost_aroma import config
 from fmripost_aroma.utils.collect import RunInputs
 from fmripost_aroma.utils.planning import DummyScans, SpacePlan, StcDecision
 from fmripost_aroma.utils.sidecars import denoised_metadata, timing_metadata
-from fmripost_aroma.workflows.base import _Generation, denoised_provenance
+from fmripost_aroma.workflows.base import denoised_provenance
+from fmripost_aroma.workflows.runs import Generation
 
 METADATA = {'RepetitionTime': 2.0, 'SliceTiming': [0.0, 0.5, 1.0, 1.5]}
 STC = StcDecision(apply=True, tzero=0.75, slice_timing=(0.0, 0.5, 1.0, 1.5), source='sidecars')
@@ -53,13 +54,13 @@ def test_denoised_metadata_with_jacobian():
         {'RepetitionTime': 2.0},
         dummy_scans=0,
         dummy_scans_source='user',
-        stc_source='override',
+        stc_source='force',
         jacobian=True,
         jacobian_source='estimator',
     )
     assert metadata == {
         'RepetitionTime': 2.0,
-        'SliceTimingCorrectionSource': 'override',
+        'SliceTimingCorrectionSource': 'force',
         'JacobianModulated': True,
         'JacobianModulationSource': 'estimator',
         'NonSteadyStateVolumes': 0,
@@ -164,7 +165,7 @@ def test_provenance_of_generated_template_series(tmp_path):
         run2fmap='run2fmap.txt',
         fieldmap={'coeffs': ['coeff0.nii.gz', 'coeff1.nii.gz']},
     )
-    generation = _Generation(
+    generation = Generation(
         stc=STC,
         stc_skip_vols=3,
         jacobian=True,
@@ -208,7 +209,7 @@ def test_provenance_of_generated_template_series(tmp_path):
 )
 def test_provenance_of_generated_series_without_fieldmap(tmp_path, kind, n_coreg):
     run_inputs = _run_inputs(tmp_path)
-    generation = _Generation(stc=NO_STC, stc_skip_vols=None, jacobian=False, fallback_trt=None)
+    generation = Generation(stc=NO_STC, stc_skip_vols=None, jacobian=False, fallback_trt=None)
 
     sidecar, sources = denoised_provenance(
         _generated(kind),
@@ -533,13 +534,27 @@ def test_boilerplate_names_nipost_and_sdc(touched):
     [
         (NO_STC, 'not slice-time corrected, as *fMRIPrep* had not corrected it.'),
         (
-            StcDecision(apply=False, tzero=None, slice_timing=None, source='override'),
+            StcDecision(apply=False, tzero=None, slice_timing=None, source='ignore'),
             'not slice-time corrected, as requested with `--ignore slicetiming`.',
         ),
         (STC, 'corrected to 0.75s with `3dTshift` from AFNI [@afni, RRID:SCR_005927], as by'),
         (
-            StcDecision(apply=True, tzero=0.75, slice_timing=STC.slice_timing, source='override'),
+            StcDecision(apply=True, tzero=0.75, slice_timing=STC.slice_timing, source='force'),
             'as requested with `--force slicetiming`.',
+        ),
+        # fMRIPrep left no record of its slice-timing correction
+        (
+            StcDecision(
+                apply=True,
+                tzero=0.75,
+                slice_timing=STC.slice_timing,
+                source='fmriprep defaults',
+            ),
+            "following *fMRIPrep*'s default behavior.",
+        ),
+        (
+            StcDecision(apply=False, tzero=None, slice_timing=None, source='fmriprep defaults'),
+            'not slice-time corrected, as its metadata have no slice timing.',
         ),
     ],
 )

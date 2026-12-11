@@ -286,7 +286,10 @@ in the corresponding confounds file.
 
     # Run the ICA-AROMA classifier
     ica_aroma = pe.Node(
-        AROMAClassifier(TR=metadata['RepetitionTime']),
+        AROMAClassifier(
+            TR=metadata['RepetitionTime'],
+            err_on_warn=config.workflow.err_on_warn,
+        ),
         name='ica_aroma',
     )
     if config.seeds.numpy is not None:

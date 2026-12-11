@@ -4,6 +4,7 @@ Every function here is pure: it takes already-collected derivatives and parsed
 metadata, and does no I/O. Finding and loading the inputs is the caller's job.
 
 .. autofunction:: plan_run
+.. autofunction:: get_output_spaces
 .. autofunction:: select_fmriprep_configs
 .. autofunction:: newest_fmriprep_configs
 .. autofunction:: resolve_stc
@@ -21,6 +22,7 @@ metadata, and does no I/O. Finding and loading the inputs is the caller's job.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 import re
 import warnings
@@ -28,13 +30,16 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Literal
 
+from fmripost_aroma.utils import processing
 from fmripost_aroma.utils.collect import (
-    PROCESSING_SPACE,
     RUN_ENTITIES,
     RunInputs,
+    canonical_reference,
     reference_key,
     template_key,
 )
+
+LOGGER = logging.getLogger('nipype.workflow')
 
 #: Overrides for decisions normally read from fMRIPrep's records
 Override = Literal['auto', 'on', 'off']
@@ -84,7 +89,8 @@ class SpacePlan:
     action: Literal['collect', 'generate']
     #: ``'template'``, ``'anat'`` or ``'func'``; decides the transform chain and target grid
     kind: Literal['template', 'anat', 'func']
-    #: Planned only because ICA-AROMA needs it; not written as an output
+    #: Planned only because the pipeline needs it (see :mod:`~.processing`);
+    #: not written as an output
     internal: bool = False
     #: Collected preprocessed BOLD (``action == 'collect'``)
     bold: str | None = None
@@ -148,8 +154,8 @@ class RunPlan:
 
     @property
     def processing(self) -> SpacePlan:
-        """The plan of the space ICA-AROMA runs in."""
-        key = reference_key(*PROCESSING_SPACE)
+        """The plan of the space the pipeline runs in (:data:`~.processing.PROCESSING_SPACE`)."""
+        key = reference_key(*canonical_reference(*processing.PROCESSING_SPACE))
         return next(plan for plan in self.spaces if plan.key == key)
 
     @property
@@ -201,6 +207,43 @@ def space_kind(space: str, spec: dict | None = None) -> Literal['template', 'ana
     )
 
 
+def get_output_spaces(spaces) -> list[tuple[str, dict]]:
+    """Return the output spaces the user requested, as ``(space, spec)`` pairs.
+
+    Only volumetric spaces are supported. Aliases whose outputs would have the same file
+    names (``T1w`` and ``anat``, ``func`` and ``run``, a template without a resolution
+    and with ``res-native``) are requested once, as first given.
+
+    Parameters
+    ----------
+    spaces : :obj:`~niworkflows.utils.spaces.SpatialReferences`
+        The spatial references of the configuration, checkpointed after parsing the
+        user's ``--output-spaces``.
+
+    """
+    references = spaces.cached.references if spaces.is_cached() else spaces.references
+    surfaces = [str(ref) for ref in references if ref.dim != 3]
+    if surfaces:
+        raise ValueError(
+            f'Surface and CIFTI output spaces are not supported: {", ".join(surfaces)}. '
+            "Use --cifti-output for fMRIPrep's CIFTI dense time series."
+        )
+
+    requested = {}
+    for ref in references:
+        entities = tuple(sorted(output_entities(ref.space, ref.spec).items()))
+        if entities in requested:
+            LOGGER.warning(
+                f'Output space {ref} writes the same files as {requested[entities]}; '
+                'it is requested once.'
+            )
+            continue
+
+        requested[entities] = ref
+
+    return [(ref.space, dict(ref.spec)) for ref in requested.values()]
+
+
 def plan_run(
     run_inputs: RunInputs,
     spaces: Iterable[tuple[str, dict]],
@@ -223,8 +266,11 @@ def plan_run(
       its brain mask, and the run's coregistration BOLD reference;
     - ``func``/``boldref``: the run's coregistration BOLD reference.
 
-    The processing space (MNI152NLin6Asym, 2 mm) is always planned, and marked internal
-    unless requested.
+    The processing space (:data:`~.processing.PROCESSING_SPACE`) and the required
+    references (:data:`~.processing.REQUIRED_REFERENCES`) are always planned, and marked
+    internal unless requested. Every ``func``-kind space (``func``, ``run``, ``bold``,
+    ``boldref``) is planned as ``func``, since they share the target grid and output
+    file names.
 
     Parameters
     ----------
@@ -250,18 +296,22 @@ def plan_run(
     """
     requested = {}
     for space, spec in spaces:
-        requested.setdefault(reference_key(space, spec), (space, dict(spec)))
+        space, spec = canonical_reference(space, spec)
+        requested.setdefault(reference_key(space, spec), (space, spec))
 
-    processing_key = reference_key(*PROCESSING_SPACE)
-    internal = processing_key not in requested
-    if internal:
-        requested[processing_key] = (PROCESSING_SPACE[0], dict(PROCESSING_SPACE[1]))
+    internal = set()
+    for space, spec in (processing.PROCESSING_SPACE, *processing.REQUIRED_REFERENCES):
+        space, spec = canonical_reference(space, spec)
+        key = reference_key(space, spec)
+        if key not in requested:
+            requested[key] = (space, spec)
+            internal.add(key)
 
     plans = []
     failures = []
     for key, (space, spec) in requested.items():
         kind = space_kind(space, spec)
-        is_internal = internal and key == processing_key
+        is_internal = key in internal
         collected = run_inputs.preproc.get(key, {})
         if not force_resample and collected.get('bold') and collected.get('mask'):
             plans.append(
@@ -758,7 +808,8 @@ class StcDecision:
     tzero: float | None
     #: Slice onsets to pass to 3dTshift, when applied
     slice_timing: tuple[float, ...] | None
-    #: ``'sidecars'``, ``'fmriprep.toml'`` or ``'override'``
+    #: ``'sidecars'``, ``'fmriprep.toml'``, ``'fmriprep defaults'``, ``'force'``
+    #: or ``'ignore'``
     source: str
 
 
@@ -804,7 +855,9 @@ def resolve_stc(
        reference time follows from ``workflow.slice_time_ref``. The configurations
        must agree on both settings.
 
-    When both are available they must agree.
+    When both are available they must agree. When neither is, fMRIPrep's defaults are
+    assumed: correction is applied iff the raw metadata has ``SliceTiming``, with the
+    reference time from ``slice_time_ref``.
 
     Parameters
     ----------
@@ -816,15 +869,17 @@ def resolve_stc(
         Parsed fMRIPrep configurations that processed the run
         (see :func:`select_fmriprep_configs`), keyed by file name.
     override
-        ``'on'`` or ``'off'`` to skip fMRIPrep's records and force the decision.
+        ``'on'`` (``--force slicetiming``) or ``'off'`` (``--ignore slicetiming``)
+        to skip fMRIPrep's records and force the decision.
     slice_time_ref
-        Fraction of the slice acquisition range to correct to, with ``override='on'``.
+        Fraction of the slice acquisition range to correct to, with ``override='on'``
+        or when fMRIPrep's records are missing.
 
     Raises
     ------
     ValueError
-        If the records disagree or are missing, or correction is applied without
-        usable ``SliceTiming``.
+        If the records disagree, or correction is applied without usable
+        ``SliceTiming``.
 
     """
     if override not in ('auto', 'on', 'off'):
@@ -832,7 +887,7 @@ def resolve_stc(
 
     slice_timing = raw_metadata.get('SliceTiming') or []
     if override == 'off':
-        return StcDecision(apply=False, tzero=None, slice_timing=None, source='override')
+        return StcDecision(apply=False, tzero=None, slice_timing=None, source='ignore')
 
     if override == 'on':
         _check_slice_timing(slice_timing, 'Slice-timing correction was forced')
@@ -840,16 +895,28 @@ def resolve_stc(
             apply=True,
             tzero=compute_tzero(slice_timing, slice_time_ref),
             slice_timing=tuple(slice_timing),
-            source='override',
+            source='force',
         )
 
     from_sidecars = _stc_from_sidecars(preproc_sidecars or {})
     from_configs = _stc_from_configs(slice_timing, fmriprep_configs or {})
     if from_sidecars is None and from_configs is None:
-        raise ValueError(
-            'Cannot tell whether fMRIPrep slice-timing corrected this run: no preprocessed '
-            'BOLD sidecar records it and no fmriprep.toml matches the run. '
-            'Use --force slicetiming or --ignore slicetiming.'
+        # Neither record exists (e.g., fMRIPrep 23.2.2 wrote no fmriprep.toml):
+        # assume fMRIPrep's defaults
+        if not slice_timing:
+            return StcDecision(
+                apply=False,
+                tzero=None,
+                slice_timing=None,
+                source='fmriprep defaults',
+            )
+
+        _check_slice_timing(slice_timing, "fMRIPrep's defaults apply slice-timing correction")
+        return StcDecision(
+            apply=True,
+            tzero=compute_tzero(slice_timing, slice_time_ref),
+            slice_timing=tuple(slice_timing),
+            source='fmriprep defaults',
         )
 
     if from_sidecars is not None and from_configs is not None:
@@ -1032,7 +1099,8 @@ class JacobianDecision:
 
     #: Whether to apply Jacobian modulation
     apply: bool
-    #: ``'no fieldmap'``, ``'fmriprep.toml'``, ``'estimator'`` or ``'override'``
+    #: ``'no fieldmap'``, ``'fmriprep.toml'``, ``'estimator'``, ``'fmriprep defaults'``,
+    #: ``'force'`` or ``'ignore'``
     source: str
 
 
@@ -1047,7 +1115,9 @@ def resolve_jacobian(
 
     Mirrors ``_jacobian_for`` in ``fmriprep/workflows/base.py``: without a fieldmap,
     never; if ``fmap-jacobian`` is in fMRIPrep's ``workflow.force``, always; if it is in
-    ``workflow.ignore``, never; otherwise only for PEPOLAR estimators.
+    ``workflow.ignore``, never; otherwise only for PEPOLAR estimators. Without any
+    fMRIPrep configuration, fMRIPrep's defaults are assumed (neither ``force`` nor
+    ``ignore`` lists ``fmap-jacobian``).
 
     Parameters
     ----------
@@ -1060,13 +1130,13 @@ def resolve_jacobian(
     fmriprep_configs
         Parsed fMRIPrep configurations that processed the run.
     override
-        ``'on'`` or ``'off'`` to skip fMRIPrep's records and force the decision.
+        ``'on'`` (``--force fmap-jacobian``) or ``'off'`` (``--ignore fmap-jacobian``)
+        to skip fMRIPrep's records and force the decision.
 
     Raises
     ------
     ValueError
-        If no configuration is available, they disagree, or ``fmap_id`` is not among
-        the estimators.
+        If the configurations disagree, or ``fmap_id`` is not among the estimators.
 
     """
     if override not in ('auto', 'on', 'off'):
@@ -1076,24 +1146,27 @@ def resolve_jacobian(
         return JacobianDecision(apply=False, source='no fieldmap')
 
     if override != 'auto':
-        return JacobianDecision(apply=override == 'on', source='override')
-
-    if not fmriprep_configs:
-        raise ValueError(
-            'Cannot tell whether fMRIPrep applied Jacobian modulation with fieldmap '
-            f'{fmap_id}: no fmriprep.toml matches the run. '
-            'Use --force fmap-jacobian or --ignore fmap-jacobian.'
+        return JacobianDecision(
+            apply=override == 'on',
+            source='force' if override == 'on' else 'ignore',
         )
 
-    if 'fmap-jacobian' in agreed_setting(
-        fmriprep_configs, 'workflow', 'force', normalize=_as_names
-    ):
-        return JacobianDecision(apply=True, source='fmriprep.toml')
+    if fmriprep_configs:
+        if 'fmap-jacobian' in agreed_setting(
+            fmriprep_configs,
+            'workflow',
+            'force',
+            normalize=_as_names,
+        ):
+            return JacobianDecision(apply=True, source='fmriprep.toml')
 
-    if 'fmap-jacobian' in agreed_setting(
-        fmriprep_configs, 'workflow', 'ignore', normalize=_as_names
-    ):
-        return JacobianDecision(apply=False, source='fmriprep.toml')
+        if 'fmap-jacobian' in agreed_setting(
+            fmriprep_configs,
+            'workflow',
+            'ignore',
+            normalize=_as_names,
+        ):
+            return JacobianDecision(apply=False, source='fmriprep.toml')
 
     if callable(estimator_methods):
         estimator_methods = estimator_methods()
@@ -1108,4 +1181,7 @@ def resolve_jacobian(
 
     method = methods[fmap_id]
     name = getattr(method, 'name', method)
-    return JacobianDecision(apply=str(name).upper() == 'PEPOLAR', source='estimator')
+    return JacobianDecision(
+        apply=str(name).upper() == 'PEPOLAR',
+        source='estimator' if fmriprep_configs else 'fmriprep defaults',
+    )

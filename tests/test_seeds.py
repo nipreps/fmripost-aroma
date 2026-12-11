@@ -6,7 +6,6 @@ import pytest
 from fmripost_aroma import config
 from fmripost_aroma.utils.features import feature_time_series
 
-
 SEED_ATTRS = ('_random_seed', '_melodic_seed', 'master', 'ants', 'numpy', 'melodic_seed')
 
 

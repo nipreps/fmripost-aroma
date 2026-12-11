@@ -23,8 +23,8 @@ from fmripost_aroma.cli import run
 from fmripost_aroma.cli.parser import parse_args
 from fmripost_aroma.cli.workflow import build_boilerplate, build_workflow
 from fmripost_aroma.reports.core import generate_reports
-from tests.utils import check_generated_files, get_test_data_path
 from fmripost_aroma.utils.bids import write_derivative_description
+from tests.utils import check_generated_files, get_test_data_path
 
 RUN = 'sub-01_task-mixedgamblestask_run-01'
 DENOISING = ['--denoising-method', 'aggr', 'nonaggr', 'orthaggr', '--melodic-seed', '42']

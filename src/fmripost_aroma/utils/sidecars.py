@@ -133,12 +133,17 @@ def denoised_metadata(
         (fMRIPrep's or the stand-in's non-steady-state columns), ``'fmriprep.toml'``
         or ``'detected'``.
     stc_source
-        For a generated series, where the slice-timing decision came from.
+        For a generated series, where the slice-timing decision came from:
+        ``'sidecars'``, ``'fmriprep.toml'``, ``'fmriprep defaults'`` (fMRIPrep left no
+        record), ``'force'`` (``--force slicetiming``) or ``'ignore'``
+        (``--ignore slicetiming``).
     jacobian
         For a generated, fieldmap-corrected series, whether the correction was
         modulated by the Jacobian.
     jacobian_source
-        Where the Jacobian decision came from.
+        Where the Jacobian decision came from: ``'fmriprep.toml'``, ``'estimator'``,
+        ``'fmriprep defaults'``, ``'force'`` or ``'ignore'`` (``--force``/``--ignore
+        fmap-jacobian``).
 
     Examples
     --------

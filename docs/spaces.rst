@@ -127,7 +127,7 @@ that do not generate *standardized* coordinate spaces:
 * ``T1w`` or ``anat``: data are resampled into the individual's anatomical
   reference generated with the T1w and T2w images available within the
   BIDS structure.
-* ``func``, ``bold``, ``run``, ``boldref`` or ``sbref`` can be used to
+* ``func``, ``bold``, ``run`` or ``boldref`` can be used to
   generate BOLD data in their original grid, after slice-timing,
   head-motion, and susceptibility-distortion corrections.
   These keywords are experimental, and expected to change because

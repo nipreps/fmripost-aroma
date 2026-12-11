@@ -6,9 +6,11 @@ Processing pipeline details
 
 *fMRIPost-AROMA* adapts its pipeline depending on what data and metadata are
 available and are used as the input.
-For example, slice timing correction will be
-performed only if the ``SliceTiming`` metadata field is found for the input
-dataset.
+For example, BOLD series that *fMRIPrep* did not write are generated from the raw
+BOLD series, with slice-timing correction and Jacobian modulation of the fieldmap
+correction applied as *fMRIPrep*'s outputs and ``fmriprep.toml`` record.
+When *fMRIPrep* left no record of them, *fMRIPrep*'s defaults are assumed (with a
+warning), and ``--force``/``--ignore`` override them.
 
 A (very) high-level view of the simplest pipeline is presented below:
 

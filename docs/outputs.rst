@@ -105,10 +105,16 @@ Its JSON sidecar records how the series was made:
 ``SliceTimingCorrectionSource``
     For a generated series, where the slice-timing decision came from:
     *fMRIPrep*'s sidecars (``sidecars``), its ``fmriprep.toml`` (``fmriprep.toml``),
-    or ``--force slicetiming``/``--ignore slicetiming`` (``override``).
+    *fMRIPrep*'s defaults when it left no record (``fmriprep defaults``, with
+    ``--slice-time-ref``), ``--force slicetiming`` (``force``) or
+    ``--ignore slicetiming`` (``ignore``).
 ``JacobianModulated``, ``JacobianModulationSource``
     For a generated series that was corrected with a fieldmap, whether the correction
-    was modulated by the Jacobian of the fieldmap, and where that decision came from.
+    was modulated by the Jacobian of the fieldmap, and where that decision came from:
+    *fMRIPrep*'s ``fmriprep.toml`` (``fmriprep.toml``), the method of the fieldmap
+    estimator (``estimator``), *fMRIPrep*'s defaults when it left no record
+    (``fmriprep defaults``), ``--force fmap-jacobian`` (``force``) or
+    ``--ignore fmap-jacobian`` (``ignore``).
 ``NonSteadyStateVolumes``, ``NonSteadyStateVolumesSource``
     The number of initial volumes ICA-AROMA and denoising skipped, and where that
     number came from: ``--dummy-scans`` (``user``), the non-steady-state columns of

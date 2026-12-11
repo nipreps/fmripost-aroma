@@ -15,10 +15,12 @@ from collections.abc import Iterable, Sequence
 from functools import cache
 from pathlib import Path
 
+import msgspec
 from bids.layout import parse_file_entities
 from nipost.bids import collect_derivatives, collect_fieldmaps, load_spec, sanitize_space
 
 from fmripost_aroma.data import load as load_data
+from fmripost_aroma.utils import processing
 
 #: Entities that identify a BOLD run, named as in niworkflows' nipreps.json.
 #: Other entities of the run's file (e.g., ``space``, ``desc``) must not filter
@@ -33,9 +35,6 @@ RUN_ENTITIES = (
     'direction',
     'run',
 )
-
-#: The space ICA-AROMA runs in
-PROCESSING_SPACE = ('MNI152NLin6Asym', {'res': '2'})
 
 #: Coregistration chains fMRIPrep may write, depending on ``--bold-coreg-level``
 COREG_CHAINS = (
@@ -93,13 +92,59 @@ class RunInputs:
 
 
 @cache
-def _aroma_spec() -> dict:
-    return load_spec(load_data('aroma.yml'))
+def _pipeline_spec() -> dict:
+    return load_spec(load_data('collect.yml'))
+
+
+#: fMRIPrep 25 names the run's BOLD-reference-to-fieldmap transform
+#: ``from-boldref_to-<fmapid>_mode-image_desc-fmap_xfm.txt``, which nipost's
+#: ``func`` spec does not match (it expects ``from-run`` with ``desc-fmap``,
+#: or ``from-boldref`` without a ``desc``).
+_RUN2FMAP_BOLDREF_DESC = {
+    'datatype': 'func',
+    'from': 'boldref',
+    'to': '{fmapid}',
+    'desc': 'fmap',
+    'mode': 'image',
+    'suffix': 'xfm',
+    'extension': '.txt',
+}
 
 
 @cache
 def _nipost_spec(name: str) -> dict:
-    return load_spec(name)
+    spec = load_spec(name)
+    if name != 'func':
+        return spec
+
+    group = spec['fmap_transforms']
+    query = group.queries['run2fmap']
+    if _RUN2FMAP_BOLDREF_DESC in query.entities:
+        return spec
+
+    entities = [query.entities[0], _RUN2FMAP_BOLDREF_DESC, *query.entities[1:]]
+    queries = {**group.queries, 'run2fmap': msgspec.structs.replace(query, entities=entities)}
+    return {**spec, 'fmap_transforms': msgspec.structs.replace(group, queries=queries)}
+
+
+def canonical_reference(space: str, spec: dict | None = None) -> tuple[str, dict]:
+    """Return the canonical form of an output reference.
+
+    Every nonstandard space without a ``space`` entity (``func``, ``run``, ``bold``,
+    ``boldref``) is the run's coregistration BOLD reference, and becomes ``func``.
+
+    Examples
+    --------
+    >>> canonical_reference('boldref')
+    ('func', {})
+    >>> canonical_reference('MNI152NLin6Asym', {'res': '2'})
+    ('MNI152NLin6Asym', {'res': '2'})
+
+    """
+    if space in _NO_SPACE_ENTITY:
+        return 'func', {}
+
+    return space, dict(spec or {})
 
 
 def reference_key(space: str, spec: dict) -> str:
@@ -259,19 +304,20 @@ def collect_runs(
     fmriprep_dir: Path,
     filters: dict | None = None,
 ) -> list[str]:
-    """List the preprocessed BOLD runs of a subject in ICA-AROMA's processing space.
+    """List the preprocessed BOLD runs of a subject in the pipeline's processing space.
 
+    The processing space is :data:`~.processing.PROCESSING_SPACE`.
     This is how runs are found in derivatives-only mode.
     """
     entities = {key: value for key, value in (filters or {}).items() if key in RUN_ENTITIES}
     entities['subject'] = subject
-    spec = _aroma_spec()
     found = collect_derivatives(
         Path(fmriprep_dir),
-        spec={'runs': spec['runs']},
+        spec={'runs': _pipeline_spec()['runs']},
         entities=entities,
+        params=_space_params(*canonical_reference(*processing.PROCESSING_SPACE)),
     )
-    return found['runs'].get('preproc_mni6', [])
+    return found['runs'].get('bold', [])
 
 
 def collect_run(
@@ -296,7 +342,8 @@ def collect_run(
     references
         Output references as ``(space, spec)`` pairs, e.g.,
         ``('MNI152NLin6Asym', {'res': '2'})``. The processing space
-        (:data:`PROCESSING_SPACE`) is always collected.
+        (:data:`~.processing.PROCESSING_SPACE`) and the required references
+        (:data:`~.processing.REQUIRED_REFERENCES`) are always collected.
     cifti_density
         Grayordinate density (``91k`` or ``170k``) of the CIFTI dense time series to
         collect; ``None`` collects none.
@@ -311,7 +358,9 @@ def collect_run(
         datasets provide different files for the same item.
     """
     entities = run_entities(bold_file, filters)
-    references = _unique_references([PROCESSING_SPACE, *references])
+    references = _unique_references(
+        [processing.PROCESSING_SPACE, *processing.REQUIRED_REFERENCES, *references]
+    )
 
     merged: dict = {}
     for fmriprep_dir in fmriprep_dirs:
@@ -324,7 +373,8 @@ def collect_run(
 def _unique_references(references: Iterable[tuple[str, dict]]) -> list[tuple[str, dict]]:
     out: dict[str, tuple[str, dict]] = {}
     for space, spec in references:
-        out.setdefault(reference_key(space, spec), (space, dict(spec)))
+        space, spec = canonical_reference(space, spec)
+        out.setdefault(reference_key(space, spec), (space, spec))
     return list(out.values())
 
 
@@ -384,9 +434,9 @@ def _collect_one(
         out['run2fmap'] = run2fmap
         out['fieldmap'] = fmaps[fmap_id]
 
-    # fMRIPost-AROMA's run-level derivatives
-    aroma = _aroma_spec()
-    extra = collect_derivatives(fmriprep_dir, spec={'func': aroma['func']}, entities=entities)
+    # Run-level derivatives beyond nipost's func spec
+    pipeline = _pipeline_spec()
+    extra = collect_derivatives(fmriprep_dir, spec={'func': pipeline['func']}, entities=entities)
     extra = extra['func']
     if 'confounds' in extra:
         out['confounds'] = extra['confounds']
@@ -402,7 +452,7 @@ def _collect_one(
     for space, spec in references:
         found = collect_derivatives(
             fmriprep_dir,
-            spec={'space': aroma['space']},
+            spec={'space': pipeline['space']},
             entities=entities,
             params=_space_params(space, spec),
         )['space']
@@ -415,7 +465,7 @@ def _collect_one(
     if cifti_density:
         found = collect_derivatives(
             fmriprep_dir,
-            spec={'cifti': aroma['cifti']},
+            spec={'cifti': pipeline['cifti']},
             entities=entities,
         )['cifti']
         cifti = _select_density(found.get('bold', []), cifti_density)
@@ -558,7 +608,7 @@ def _query_anat(fmriprep_dir: Path, entities: dict, templates: list[str]) -> dic
         fmriprep_dir,
         spec={
             'images': _nipost_spec('anat')['images'],
-            'anat_transforms': _aroma_spec()['anat_transforms'],
+            'anat_transforms': _pipeline_spec()['anat_transforms'],
         },
         entities=entities,
         params={'space': templates},
