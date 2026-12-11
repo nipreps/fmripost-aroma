@@ -121,7 +121,8 @@ class NiPostResample(SimpleInterface):
                 )
 
             # As fMRIPrep's DistortionParameters and ResampleSeries: without a readout
-            # time or phase-encoding direction, resample without distortion correction
+            # time or phase-encoding direction, pe_info stays None, and nipost refuses
+            # to apply the fieldmap
             fallback = self.inputs.fallback_trt
             ro_time = pe_dir = None
             try:
