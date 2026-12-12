@@ -3,7 +3,7 @@
 [![PyPI - Version](https://img.shields.io/pypi/v/fmripost-aroma.svg)](https://pypi.org/project/fmripost-aroma/)
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/fmripost-aroma.svg)](https://pypi.org/project/fmripost-aroma/)
 [![Docker Image](https://img.shields.io/badge/docker-nipreps/fmripost--aroma-brightgreen.svg?logo=docker&style=flat)](https://hub.docker.com/r/nipreps/fmripost-aroma/tags)
-[![Documentation](https://readthedocs.org/projects/fmripost-aroma/badge/?version=latest)](https://fmripost-aroma.readthedocs.io/latest/)
+[![Documentation](https://readthedocs.org/projects/fmripost-aroma/badge/?version=latest)](https://fmripost-aroma.readthedocs.io/en/latest/)
 [![Test Status](https://github.com/nipreps/fmripost-aroma/actions/workflows/test.yml/badge.svg)](https://github.com/nipreps/fmripost-aroma/actions/workflows/test.yml)
 [![Codecov](https://codecov.io/gh/nipreps/fmripost-aroma/branch/main/graph/badge.svg)](https://app.codecov.io/gh/nipreps/fmripost-aroma)
 [![License](https://img.shields.io/github/license/nipreps/fmripost-aroma)](https://github.com/nipreps/fmripost-aroma/blob/main/LICENSE)
@@ -49,7 +49,7 @@ must be installed separately:
 pip install fmripost-aroma
 ```
 
-See the [installation guide](https://fmripost-aroma.readthedocs.io/latest/installation.html)
+See the [installation guide](https://fmripost-aroma.readthedocs.io/en/latest/installation.html)
 for details.
 
 ## Usage
@@ -67,7 +67,7 @@ fmripost-aroma /data/bids /data/derivatives/fmripost-aroma participant \
 
 With Docker, mount the data folders into the container and pass the same arguments
 after the image name.
-See the [usage notes](https://fmripost-aroma.readthedocs.io/latest/usage.html)
+See the [usage notes](https://fmripost-aroma.readthedocs.io/en/latest/usage.html)
 for every option.
 
 ## Documentation
