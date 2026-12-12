@@ -50,7 +50,7 @@ dependencies = [
 dynamic = ["version"]
 
 [project.urls]
-Documentation = "https://github.com/nipreps/fmripost-aroma#readme"
+Documentation = "https://fmripost-aroma.readthedocs.io"
 Issues = "https://github.com/nipreps/fmripost-aroma/issues"
 Source = "https://github.com/nipreps/fmripost-aroma"
 
