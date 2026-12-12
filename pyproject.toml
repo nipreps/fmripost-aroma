@@ -85,6 +85,10 @@ exclude = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/fmripost_aroma"]
 
+[tool.check-wheel-contents]
+# NOTICE ships twice on purpose: as package data for the CLI banner and as a license file
+ignore = ["W002"]
+
 [tool.pixi.workspace]
 channels = ["https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public", "conda-forge"]
 platforms = ["linux-64"]
