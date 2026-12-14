@@ -258,61 +258,65 @@ def _nipost_version() -> str:
         return 'unknown'
 
 
-def validate_input_dir(exec_env, bids_dir, participant_label, need_T1w=True):
-    # Ignore issues and warnings that should not influence FMRIPREP
+# Issues that should not stop a run. These are the codes of the legacy validator's
+# ignore list that the BIDS validator still reports.
+VALIDATOR_IGNORE = (
+    'BVAL_MULTIPLE_ROWS',
+    'BVEC_NUMBER_ROWS',
+    'BVEC_ROW_LENGTH',
+    'B_FILE',
+    'DWI_MISSING_BVAL',
+    'DWI_MISSING_BVEC',
+    'EVENTS_TSV_MISSING',
+    'MALFORMED_BVAL',
+    'MALFORMED_BVEC',
+    'MISSING_SESSION',
+    'PARTICIPANT_ID_MISMATCH',
+    'PHENOTYPE_SUBJECTS_MISSING',
+    'STIMULUS_FILE_MISSING',
+    'SUSPICIOUSLY_LONG_EVENT_DESIGN',
+    'SUSPICIOUSLY_SHORT_EVENT_DESIGN',
+    'TSV_EQUAL_ROWS',
+    'UNUSED_STIMULUS',
+    'VOLUME_COUNT_MISMATCH',
+    'WRONG_NEW_LINE',
+)
+
+
+def validate_input_dir(exec_env, bids_dir, participant_label):
+    """Check the raw BIDS dataset with the BIDS validator (``bids-validator-deno``).
+
+    Only the data of the selected participants are checked. The validator cannot leave
+    files out, so it checks a view of the dataset (a temporary directory of symbolic
+    links) without the other participants. Issues that should not stop a run are
+    ignored (see :data:`VALIDATOR_IGNORE`).
+
+    Parameters
+    ----------
+    exec_env : :obj:`str`
+        The execution environment (e.g., ``'docker'``), for the error messages.
+    bids_dir : :obj:`str` or :obj:`os.PathLike`
+        The raw BIDS dataset.
+    participant_label : :obj:`list` of :obj:`str` or None
+        The participants to check, with or without the ``sub-`` prefix. All of them if
+        empty or None.
+
+    Raises
+    ------
+    RuntimeError
+        If a selected participant has no data.
+    subprocess.CalledProcessError
+        If the validator finds errors.
+    """
     import subprocess
     import sys
     import tempfile
 
-    validator_config_dict = {
-        'ignore': [
-            'EVENTS_COLUMN_ONSET',
-            'EVENTS_COLUMN_DURATION',
-            'TSV_EQUAL_ROWS',
-            'TSV_EMPTY_CELL',
-            'TSV_IMPROPER_NA',
-            'VOLUME_COUNT_MISMATCH',
-            'BVAL_MULTIPLE_ROWS',
-            'BVEC_NUMBER_ROWS',
-            'DWI_MISSING_BVAL',
-            'INCONSISTENT_SUBJECTS',
-            'INCONSISTENT_PARAMETERS',
-            'BVEC_ROW_LENGTH',
-            'B_FILE',
-            'PARTICIPANT_ID_COLUMN',
-            'PARTICIPANT_ID_MISMATCH',
-            'TASK_NAME_MUST_DEFINE',
-            'PHENOTYPE_SUBJECTS_MISSING',
-            'STIMULUS_FILE_MISSING',
-            'DWI_MISSING_BVEC',
-            'EVENTS_TSV_MISSING',
-            'TSV_IMPROPER_NA',
-            'ACQTIME_FMT',
-            'Participants age 89 or higher',
-            'DATASET_DESCRIPTION_JSON_MISSING',
-            'FILENAME_COLUMN',
-            'WRONG_NEW_LINE',
-            'MISSING_TSV_COLUMN_CHANNELS',
-            'MISSING_TSV_COLUMN_IEEG_CHANNELS',
-            'MISSING_TSV_COLUMN_IEEG_ELECTRODES',
-            'UNUSED_STIMULUS',
-            'CHANNELS_COLUMN_SFREQ',
-            'CHANNELS_COLUMN_LOWCUT',
-            'CHANNELS_COLUMN_HIGHCUT',
-            'CHANNELS_COLUMN_NOTCH',
-            'CUSTOM_COLUMN_WITHOUT_DESCRIPTION',
-            'ACQTIME_FMT',
-            'SUSPICIOUSLY_LONG_EVENT_DESIGN',
-            'SUSPICIOUSLY_SHORT_EVENT_DESIGN',
-            'MALFORMED_BVEC',
-            'MALFORMED_BVAL',
-            'MISSING_TSV_COLUMN_EEG_ELECTRODES',
-            'MISSING_SESSION',
-        ],
-        'error': ['NO_T1W'] if need_T1w else [],
-        'ignoredFiles': ['/dataset_description.json', '/participants.tsv'],
-    }
-    # Limit validation only to data from requested participants
+    bids_dir = Path(bids_dir).absolute()
+    ignore = [{'code': code} for code in VALIDATOR_IGNORE]
+    ignore += [{'location': '/dataset_description.json'}, {'location': '/participants.tsv'}]
+
+    left_out = set()
     if participant_label:
         all_subs = {s.name[4:] for s in bids_dir.glob('sub-*')}
         selected_subs = {s[4:] if s.startswith('sub-') else s for s in participant_label}
@@ -330,6 +334,7 @@ def validate_input_dir(exec_env, bids_dir, participant_label, need_T1w=True):
                     'volumes are mounted properly (see https://docs.docker.com/'
                     'engine/reference/commandline/run/#mount-volume--v---read-only)'
                 )
+
             if exec_env == 'singularity':
                 error_msg += (
                     ' This error can be caused by the input data not being '
@@ -337,16 +342,33 @@ def validate_input_dir(exec_env, bids_dir, participant_label, need_T1w=True):
                     'all paths are mapped properly (see https://www.sylabs.io/'
                     'guides/3.0/user-guide/bind_paths_and_mounts.html)'
                 )
-            raise RuntimeError(error_msg % ','.join(bad_labels))
 
-        ignored_subs = all_subs.difference(selected_subs)
-        if ignored_subs:
-            for sub in ignored_subs:
-                validator_config_dict['ignoredFiles'].append(f'/sub-{sub}/**')
-    with tempfile.NamedTemporaryFile(mode='w+', suffix='.json') as temp:
-        temp.write(json.dumps(validator_config_dict))
-        temp.flush()
+            raise RuntimeError(error_msg % ','.join(sorted(bad_labels)))
+
+        left_out = all_subs.difference(selected_subs)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        dataset = bids_dir
+        if left_out:
+            dataset = Path(tmpdir) / bids_dir.name
+            dataset.mkdir()
+            for entry in bids_dir.iterdir():
+                if entry.name.startswith('sub-') and entry.name[4:] in left_out:
+                    continue
+
+                (dataset / entry.name).symlink_to(entry)
+
+            # Top-level sidecars may only apply to the data of participants left out
+            ignore += [
+                {'code': 'SIDECAR_WITHOUT_DATAFILE', 'location': f'/{sidecar.name}'}
+                for sidecar in bids_dir.glob('*.json')
+            ]
+
+        config_file = Path(tmpdir) / 'validator_config.json'
+        config_file.write_text(json.dumps({'ignore': ignore}))
         try:
-            subprocess.check_call(['bids-validator', str(bids_dir), '-c', temp.name])  # noqa: S607
+            subprocess.check_call(  # noqa: S603
+                ['bids-validator-deno', str(dataset), '--config', str(config_file)],  # noqa: S607
+            )
         except FileNotFoundError:
-            print('bids-validator does not appear to be installed', file=sys.stderr)
+            print('bids-validator-deno does not appear to be installed', file=sys.stderr)

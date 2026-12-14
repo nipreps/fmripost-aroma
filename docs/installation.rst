@@ -30,7 +30,7 @@ not handled by the Python's packaging system (Pypi):
 - AFNI_ (version 24.0.05)
 - `C3D <https://sourceforge.net/projects/c3d/>`_ (version 1.4.0)
 - FreeSurfer_ (version 7.3.2)
-- `bids-validator <https://github.com/bids-standard/bids-validator>`_ (version 1.14.0)
+- `bids-validator-deno <https://github.com/bids-standard/bids-validator>`_ (version 3.1.1)
 
 Not running on a local machine? - Data transfer
 ===============================================
