@@ -144,7 +144,7 @@ fsl-bet2 = ">=2111"
 fsl-melodic = ">=2601"
 fsl-miscmaths = ">=2412"
 fsl-susan = ">=2111.0"
-# nipype workflow graphs; npm tools in the container (svgo, bids-validator);
+# nipype workflow graphs; npm tools in the container (svgo);
 # git-annex for TemplateFlow users with DataLad superdatasets
 git-annex = { version = "*", build = "alldep*" }
 graphviz = ">=12.2"

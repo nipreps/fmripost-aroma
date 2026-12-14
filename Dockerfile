@@ -28,7 +28,7 @@ ARG BASE_IMAGE=ubuntu:jammy-20240125
 #
 # Build pixi environment
 # The default environment includes Python and the scientific stack (conda-forge),
-# FSL (fslconda), ANTs, Node.js (for svgo and bids-validator), and fMRIPost-AROMA.
+# FSL (fslconda), ANTs, Node.js (for svgo), and fMRIPost-AROMA.
 #
 FROM ghcr.io/prefix-dev/pixi:0.85.0 AS build
 RUN apt-get update && \
@@ -44,7 +44,7 @@ RUN mkdir /app
 COPY pixi.lock pyproject.toml /app
 WORKDIR /app
 RUN --mount=type=cache,target=/root/.cache/rattler pixi install -e default --frozen --skip fmripost-aroma
-RUN --mount=type=cache,target=/root/.npm pixi run --as-is -e default npm install -g svgo@^3.2.0 bids-validator@1.14.10
+RUN --mount=type=cache,target=/root/.npm pixi run --as-is -e default npm install -g svgo@^3.2.0
 # Note that PATH gets hard-coded. Remove it and re-apply in final image
 RUN pixi shell-hook -e default --as-is | grep -v PATH > /shell-hook.sh
 
@@ -64,7 +64,8 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
                     bzip2 \
                     ca-certificates \
-                    curl && \
+                    curl \
+                    unzip && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
 # AFNI
@@ -83,6 +84,31 @@ RUN mkdir -p /opt/afni-latest \
     --exclude "linux_openmp_64/meica.libs" \
     # Keep only what we use
     && find /opt/afni-latest -type f -not -name "3dTshift" -delete
+
+# BIDS validator (version 3): the Deno runtime and the validator's bundle from PyPI
+FROM downloader AS bids_validator
+ARG DENO_VERSION=2.9.9
+ARG DENO_SHA256=96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909
+ARG BIDS_VALIDATOR_VERSION=3.1.1
+ARG BIDS_VALIDATOR_SHA256=45e37e791f4fec10fd421055b7252171284a36dbdd368848b211f9b4f22fc415
+RUN mkdir -p /opt/bids-validator/bin \
+    && curl -fsSL --retry 5 -o /tmp/deno.zip \
+         "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip" \
+    && echo "${DENO_SHA256}  /tmp/deno.zip" | sha256sum -c - \
+    && unzip -q /tmp/deno.zip -d /opt/bids-validator \
+    && curl -fsSL --retry 5 -o /tmp/bids_validator.whl \
+         "https://files.pythonhosted.org/packages/py3/b/bids-validator-deno/bids_validator_deno-${BIDS_VALIDATOR_VERSION}-py3-none-any.whl" \
+    && echo "${BIDS_VALIDATOR_SHA256}  /tmp/bids_validator.whl" | sha256sum -c - \
+    && unzip -q -j /tmp/bids_validator.whl \
+         bids_validator_deno/bids-validator.js \
+         "bids_validator_deno-${BIDS_VALIDATOR_VERSION}.dist-info/licenses/LICENSE" \
+         -d /opt/bids-validator \
+    && printf '%s\n' '#!/bin/sh' \
+         'exec /opt/bids-validator/deno run --no-config --allow-read --allow-env --allow-net --allow-write --allow-run=git /opt/bids-validator/bids-validator.js "$@"' \
+         > /opt/bids-validator/bin/bids-validator-deno \
+    && chmod 755 /opt/bids-validator/bin/bids-validator-deno \
+    && rm /tmp/deno.zip /tmp/bids_validator.whl \
+    && /opt/bids-validator/bin/bids-validator-deno --version
 
 #
 # Pre-fetch templates
@@ -159,6 +185,11 @@ COPY --from=afni /opt/afni-latest /opt/afni-latest
 ENV PATH="/opt/afni-latest:$PATH" \
     AFNI_IMSAVE_WARNINGS="NO" \
     AFNI_PLUGINPATH="/opt/afni-latest"
+
+# BIDS validator
+COPY --from=bids_validator /opt/bids-validator /opt/bids-validator
+ENV PATH="/opt/bids-validator/bin:$PATH" \
+    DENO_NO_UPDATE_CHECK=1
 
 # Create a shared $HOME directory
 RUN useradd -m -s /bin/bash -G users fmripost_aroma

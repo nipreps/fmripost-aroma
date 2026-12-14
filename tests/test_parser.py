@@ -291,10 +291,11 @@ def test_config_file_end_to_end(tmp_path, restore_config):
 
 
 def test_raw_derivatives_validation_no_t1w(tmp_path, restore_config, monkeypatch):
-    """Raw+derivatives mode does not require a T1w in the raw dataset.
+    """Raw+derivatives mode validates the raw dataset without requiring a T1w.
 
-    Anatomical inputs come from the derivatives, so ``NO_T1W`` must not be an error
-    in the BIDS validator configuration that ``parse_args`` passes on.
+    Anatomical inputs come from the derivatives. The BIDS validator has no T1w
+    requirement, and the configuration that ``parse_args`` passes on must not promote
+    any issue to an error.
     """
     import json
     import subprocess
@@ -310,10 +311,11 @@ def test_raw_derivatives_validation_no_t1w(tmp_path, restore_config, monkeypatch
 
     def _check_call(cmd, *args, **kwargs):
         # The validator configuration is a temporary file, so read it while it exists
-        validator_configs.append(json.loads(Path(cmd[cmd.index('-c') + 1]).read_text()))
+        assert cmd[0] == 'bids-validator-deno'
+        validator_configs.append(json.loads(Path(cmd[cmd.index('--config') + 1]).read_text()))
         return 0
 
     monkeypatch.setattr(subprocess, 'check_call', _check_call)
     _config_parse(tmp_path, '-d', f'fmriprep={fmriprep_dir}')
     assert len(validator_configs) == 1
-    assert 'NO_T1W' not in validator_configs[0]['error']
+    assert not validator_configs[0].get('error')
