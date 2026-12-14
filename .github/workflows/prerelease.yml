@@ -54,10 +54,10 @@ jobs:
           key: templateflow-v0
       - name: Install tox
         run: uv tool install --with=tox-uv tox
-      - name: Show tox config
-        run: tox c -e ${{ matrix.environment }}
       - name: Setup test suite
         run: tox run -vv --notest -e ${{ matrix.environment }}
+      - name: Show tox config
+        run: tox c -e ${{ matrix.environment }}
       - name: Run test suite
         run: tox run -v --skip-pkg-install --exit-and-dump-after 1200 -e ${{ matrix.environment }}
       - name: Create issue
