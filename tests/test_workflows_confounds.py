@@ -346,11 +346,11 @@ def build_single_run_wf(
     """
     from types import SimpleNamespace
 
-    from fmriprep.workflows.tests import mock_config
     from niworkflows.utils.spaces import Reference, SpatialReferences
 
     from fmripost_aroma.utils import collect
     from fmripost_aroma.utils import fmriprep_records as records
+    from fmripost_aroma.utils.docs import mock_config
     from fmripost_aroma.workflows.base import init_single_run_wf
 
     xfm, boldref = _write_hmc(tmp_path)
@@ -382,9 +382,10 @@ def build_single_run_wf(
     )
     monkeypatch.setattr(collect, 'collect_run', lambda *args, **kwargs: inputs)
     monkeypatch.setattr(records, 'detect_dummy_scans', lambda bold_file: 2)
-    monkeypatch.setattr(config.workflow, 'cifti_output', cifti_output)
 
     with mock_config():
+        # mock_config loads the test configuration, which sets cifti_output
+        config.workflow.cifti_output = cifti_output
         config.execution.output_dir = tmp_path / 'out'
         config.execution.derivatives = {'fmriprep': tmp_path / 'fmriprep'}
         config.execution.bids_filters = None
@@ -398,10 +399,10 @@ def build_single_run_wf(
         spaces = SpatialReferences([Reference(space, spec) for space, spec in output_spaces])
         spaces.checkpoint()
         config.workflow.spaces = spaces
-        monkeypatch.setattr(
-            config.execution,
-            'layout',
-            SimpleNamespace(get_metadata=lambda bold_file: {'RepetitionTime': 2.0}),
+        # Set directly, not with monkeypatch: mock_config restores the config on exit,
+        # and monkeypatch would put back mock_config's layout after that
+        config.execution.layout = SimpleNamespace(
+            get_metadata=lambda bold_file: {'RepetitionTime': 2.0},
         )
 
         workflow = init_single_run_wf(str(raw_bold))

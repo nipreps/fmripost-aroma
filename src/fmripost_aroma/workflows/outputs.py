@@ -24,7 +24,6 @@
 
 from __future__ import annotations
 
-from fmriprep.utils.bids import dismiss_echo
 from nipype.interfaces import utility as niu
 from nipype.pipeline import engine as pe
 from niworkflows.utils.images import dseg_label
@@ -139,7 +138,7 @@ def init_func_fit_reports_wf(
             desc='normalization',
             suffix='bold',
             datatype='figures',
-            dismiss_entities=dismiss_echo(),
+            dismiss_entities=['echo'],
         ),
         name='ds_epi_mni_report',
     )

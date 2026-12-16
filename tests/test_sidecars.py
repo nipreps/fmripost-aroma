@@ -234,8 +234,7 @@ def test_provenance_of_generated_series_without_fieldmap(tmp_path, kind, n_coreg
 
 def test_denoise_wf_writes_sidecar_and_sources(tmp_path, monkeypatch):
     """Sources are BIDS URIs, ICA-AROMA's outputs included, and the sidecar is written."""
-    from fmriprep.workflows.tests import mock_config
-
+    from fmripost_aroma.utils.docs import mock_config
     from fmripost_aroma.workflows.aroma import init_denoise_wf
 
     raw_dir = tmp_path / 'raw'
@@ -286,8 +285,7 @@ def test_denoise_wf_writes_sidecar_and_sources(tmp_path, monkeypatch):
 
 
 def test_ica_aroma_wf_exposes_written_files(tmp_path):
-    from fmriprep.workflows.tests import mock_config
-
+    from fmripost_aroma.utils.docs import mock_config
     from fmripost_aroma.workflows.aroma import init_ica_aroma_wf
 
     with mock_config():
@@ -310,8 +308,7 @@ def test_ica_aroma_wf_exposes_written_files(tmp_path):
 
 def test_ica_outputs_have_bep039_sidecars(tmp_path, monkeypatch):
     """The components map and mixing matrix get BEP039 metadata and Sources."""
-    from fmriprep.workflows.tests import mock_config
-
+    from fmripost_aroma.utils.docs import mock_config
     from fmripost_aroma.workflows.aroma import init_ica_aroma_wf
 
     raw_dir = tmp_path / 'raw'
