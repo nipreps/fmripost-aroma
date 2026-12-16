@@ -276,10 +276,10 @@ def init_single_run_wf(bold_file):
     the run is processed as fMRIPrep's optimally combined series, and its outputs and
     workflows are named without the ``echo`` entity.
     """
-    from fmriprep.utils.misc import estimate_bold_mem_usage
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
     from fmripost_aroma.utils.collect import collect_run, drop_echo, run_echoes
+    from fmripost_aroma.utils.misc import estimate_bold_mem_usage
     from fmripost_aroma.utils.planning import get_output_spaces, plan_run
     from fmripost_aroma.workflows.aroma import init_denoise_wf, init_ica_aroma_wf
     from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
