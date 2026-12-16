@@ -117,8 +117,7 @@ def test_melodic_seed_option_overrides_config_file(seeds):
 
 
 def test_melodic_node_uses_derived_seed(seeds, tmp_path):
-    from fmriprep.workflows.tests import mock_config
-
+    from fmripost_aroma.utils.docs import mock_config
     from fmripost_aroma.workflows.aroma import init_ica_aroma_wf
 
     with mock_config():

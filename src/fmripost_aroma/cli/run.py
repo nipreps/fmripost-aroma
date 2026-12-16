@@ -50,7 +50,7 @@ def main():
         carbon_tracker.start()
 
     if 'pdb' in config.execution.debug:
-        from fmripost_aroma.utils.debug import setup_exceptionhook
+        from niworkflows.utils.debug import setup_exceptionhook
 
         setup_exceptionhook()
         config.nipype.plugin = 'Linear'

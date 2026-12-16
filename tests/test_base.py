@@ -5,9 +5,9 @@ from pathlib import Path
 import nibabel as nb
 import numpy as np
 import pytest
-from fmriprep.workflows.tests import mock_config
 
 from fmripost_aroma import config
+from fmripost_aroma.utils.docs import mock_config
 
 
 def test_init_ica_aroma_wf(tmp_path_factory):
@@ -250,25 +250,26 @@ def test_denoised_outputs_drop_source_entities(tmp_path):
     source = 'sub-01/func/sub-01_task-rest_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'
 
     names = {}
-    config.workflow.denoise_method = ['nonaggr']
-    for label, entities in [
-        ('func', {}),
-        ('T1w', {'space': 'T1w'}),
-        ('native', {'space': 'MNI152NLin2009cAsym'}),
-        ('cohort', {'space': 'MNIPediatricAsym', 'cohort': '1', 'res': '1'}),
-    ]:
-        workflow = init_denoise_wf(
-            bold_file=source,
-            metadata={'RepetitionTime': 2.0},
-            entities=entities,
-            carpetplots=False,
-            name=f'denoise_{label}_wf',
-        )
-        interface = workflow.get_node('ds_denoised_nonaggr').interface
-        interface.inputs.base_directory = str(tmp_path / 'out')
-        interface.inputs.source_file = source
-        interface.inputs.in_file = str(in_file)
-        names[label] = Path(interface.run().outputs.out_file).name
+    with mock_config():
+        config.workflow.denoise_method = ['nonaggr']
+        for label, entities in [
+            ('func', {}),
+            ('T1w', {'space': 'T1w'}),
+            ('native', {'space': 'MNI152NLin2009cAsym'}),
+            ('cohort', {'space': 'MNIPediatricAsym', 'cohort': '1', 'res': '1'}),
+        ]:
+            workflow = init_denoise_wf(
+                bold_file=source,
+                metadata={'RepetitionTime': 2.0},
+                entities=entities,
+                carpetplots=False,
+                name=f'denoise_{label}_wf',
+            )
+            interface = workflow.get_node('ds_denoised_nonaggr').interface
+            interface.inputs.base_directory = str(tmp_path / 'out')
+            interface.inputs.source_file = source
+            interface.inputs.in_file = str(in_file)
+            names[label] = Path(interface.run().outputs.out_file).name
 
     assert names == {
         'func': 'sub-01_task-rest_desc-nonaggrDenoised_bold.nii.gz',
@@ -324,14 +325,13 @@ def test_collect_bold_files_task_id(tmp_path, raw, task_id, bids_filters, expect
     """``--task-id`` restricts the runs collected, in both workflow modes."""
     from bids.layout import BIDSLayout, parse_file_entities
 
-    from fmripost_aroma.utils.docs import mock_config as aroma_mock_config
     from fmripost_aroma.workflows.runs import collect_bold_files
 
     root = tmp_path / 'data'
     # In raw+derivatives mode, the runs come from the raw dataset
     _two_task_dataset(root, preprocessed=not raw)
 
-    with aroma_mock_config():
+    with mock_config():
         config.execution.bids_dir = root
         config.execution.layout = BIDSLayout(root, validate=False)
         config.execution.derivatives = {'fmriprep': tmp_path / 'fmriprep'} if raw else {}
@@ -437,7 +437,6 @@ def test_collect_bold_files_multi_echo(tmp_path, bids_filters):
     from bids.layout import BIDSLayout
     from niworkflows.utils.testing import generate_bids_skeleton
 
-    from fmripost_aroma.utils.docs import mock_config as aroma_mock_config
     from fmripost_aroma.workflows.runs import collect_bold_files
 
     root = tmp_path / 'data'
@@ -451,7 +450,7 @@ def test_collect_bold_files_multi_echo(tmp_path, bids_filters):
 
     generate_bids_skeleton(str(root), json.loads(json.dumps({'01': {'func': func}})))
 
-    with aroma_mock_config():
+    with mock_config():
         config.execution.bids_dir = root
         config.execution.layout = BIDSLayout(root, validate=False)
         config.execution.derivatives = {'fmriprep': tmp_path / 'fmriprep'}

@@ -98,7 +98,8 @@ def test_package_imports_resolve(path, module, name):
 
 def test_run_lazy_imports_exist():
     """The modules and functions that cli/run.py imports inside functions exist."""
-    from fmripost_aroma.utils.debug import setup_exceptionhook
+    from niworkflows.utils.debug import setup_exceptionhook
+
     from fmripost_aroma.utils.telemetry import (
         process_crashfile,
         send_breadcrumb,
@@ -118,7 +119,7 @@ def test_run_lazy_imports_exist():
 
 def test_setup_exceptionhook(monkeypatch):
     """setup_exceptionhook replaces sys.excepthook."""
-    from fmripost_aroma.utils.debug import setup_exceptionhook
+    from niworkflows.utils.debug import setup_exceptionhook
 
     monkeypatch.setattr(sys, 'excepthook', sys.excepthook)
     original = sys.excepthook

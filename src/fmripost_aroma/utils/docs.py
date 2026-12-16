@@ -80,8 +80,17 @@ def mock_config():
     and the input, output, working and log directories are temporary,
     so the workflows of :mod:`fmripost_aroma.workflows.base` can be built anywhere,
     for instance by the ``.. workflow::`` directives of the documentation.
+
+    On exit, the config sections it changes are restored, so no setting points to the
+    temporary directories it removes.
     """
     from fmripost_aroma import config
+
+    sections = (config.execution, config.workflow, config.nipype, config.seeds)
+    saved = {
+        section: {k: v for k, v in vars(section).items() if not k.startswith('__')}
+        for section in sections
+    }
 
     _old_fs = os.getenv('FREESURFER_HOME')
     if not _old_fs:
@@ -122,3 +131,13 @@ def mock_config():
 
         if not _old_fs:
             del os.environ['FREESURFER_HOME']
+
+        for section, attrs in saved.items():
+            for name in set(vars(section)) - set(attrs):
+                if not name.startswith('__'):
+                    delattr(section, name)
+
+            for name, value in attrs.items():
+                setattr(section, name, value)
+
+        config.loggers.init()

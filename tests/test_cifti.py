@@ -190,8 +190,7 @@ def test_series_image_needs_series(tmp_path):
 
 def test_denoise_wf_for_cifti(tmp_path):
     """No mask is used, the output keeps its extension, and carpet plots are CIFTI-only."""
-    from fmriprep.workflows.tests import mock_config
-
+    from fmripost_aroma.utils.docs import mock_config
     from fmripost_aroma.workflows.aroma import init_denoise_wf
 
     with mock_config():
