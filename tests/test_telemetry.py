@@ -327,6 +327,36 @@ def test_main_tracking_branch(monkeypatch, tmp_path, fake_telemetry):
     }
 
 
+def test_main_debug_pdb(monkeypatch, tmp_path, fake_telemetry):
+    """``--debug pdb`` installs NiWorkflows' post-mortem hook and runs the Linear plugin."""
+    import niworkflows.utils.debug
+
+    from fmripost_aroma.cli import parser
+    from fmripost_aroma.utils.docs import mock_config
+
+    fake_sentry, _ = fake_telemetry
+    hooks = []
+    monkeypatch.setattr(niworkflows.utils.debug, 'setup_exceptionhook', lambda: hooks.append(1))
+    # Before mock_config, so the plugin set outside this test is the one restored
+    monkeypatch.setattr(config.nipype, 'plugin', config.nipype.plugin)
+    with mock_config(), _tracking_main(monkeypatch, tmp_path):
+        tracking_parse_args = parser.parse_args
+
+        def _parse_args():
+            tracking_parse_args()
+            config.execution.debug = ['pdb']
+
+        monkeypatch.setattr(parser, 'parse_args', _parse_args)
+        with pytest.raises(SystemExit):
+            run.main()
+
+        assert config.nipype.plugin == 'Linear'
+
+    assert hooks == [1]
+    # Debugging runs are never tracked
+    fake_sentry.init.assert_not_called()
+
+
 def test_main_reports_successful_run(monkeypatch, tmp_path, fake_telemetry):
     """A run that finishes without errors is reported to migas as successful."""
     from fmripost_aroma.utils.docs import mock_config
