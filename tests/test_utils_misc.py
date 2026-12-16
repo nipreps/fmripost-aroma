@@ -78,3 +78,20 @@ def test_warnings_go_to_logger(monkeypatch, caplog):
 
     assert [rec.name for rec in caplog.records] == ['py.warnings']
     assert caplog.records[0].getMessage().endswith(': something odd')
+
+
+def test_warnings_showwarning_and_extra_kwargs(monkeypatch, caplog):
+    """showwarning is routed too, and unexpected keyword arguments are logged."""
+    monkeypatch.setattr(warnings, 'warn', warnings.warn)
+    monkeypatch.setattr(warnings, 'showwarning', warnings.showwarning)
+    monkeypatch.delitem(sys.modules, 'fmripost_aroma._warnings', raising=False)
+    importlib.import_module('fmripost_aroma._warnings')
+
+    with caplog.at_level(logging.WARNING, logger='py.warnings'):
+        warnings.showwarning('shown', UserWarning, 'file.py', 1)
+        warnings.warn('with extras', UserWarning, stacklevel=1, skip_file_prefixes=())
+
+    messages = [rec.getMessage() for rec in caplog.records]
+    assert messages[0].endswith(': shown')
+    assert messages[1] == "Extra warning kwargs: {'skip_file_prefixes': ()}"
+    assert messages[2].endswith(': with extras')
