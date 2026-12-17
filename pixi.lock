@@ -267,6 +267,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=main#afecb96b3b74318cdd3a095320457f765854a0ea
       - pypi: https://files.pythonhosted.org/packages/03/78/1731da44c2291dfb8a012ee5b55599f9a86c15acc777c3ca4f6b60d2beed/nipost-0.4.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/07/c6/32ce7a8205177795d00f0d9a485eaba8a53b9f497ce9577139e33386491b/smriprep-0.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/10/c2/6604a71269e0c1bd75656d5a001432d16f2cc5b8c057140ec797155c295e/rdflib-7.6.0-py3-none-any.whl
@@ -301,6 +302,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/6c/4d/96c0fea23c2f7fcef2f3a68a4da0464a6f1b86c1f8c900065fb9a448a142/pybtex_apa_style-1.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/6e/cd/47e0401d378b875a28ea695d874685810d925fabf8bb2467039feb94676b/fmriprep-26.0.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6f/b5/d69912134db6809ee323ffea0125ffe860653bc76abb84f3136bc0fece44/indexed_gzip-1.10.3-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/75/55/9c7342e8882328fd11fe8ff14668d8055e78e5a595f5568cf2095ed38c21/sqlalchemy-2.1.10-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
@@ -330,7 +332,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a8/71/9219fe65ef32bddc0b5d14e1d98dfefe9d2c9c1b1d1e93efca1f29fcbd4d/xyzservices-2026.9.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a8/ce/21cb8a932eb80a7946ab2b6f43f0c805341d9ddfd73217cf7b60125da212/tedana-26.1.0-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/ab/7e/4c8abedcd40702a324b09aa510ea0bef9069597477645ed7cecfa9108d32/fmriprep-26.0.0rc1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/ab/c0/f35a8b4ff318381d90e778246799fda35fdcd0790177858a12be1bb1b846/lxml-6.2.1-cp315-cp315-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/ad/c6/d6b378e2f838f1d33720aad15f06026600cd95ac34c05c2fc2911891af72/cryptography-51.0.1-cp315-abi3.abi3t-manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/b1/29/c028a0731e202035f0e2e0bfbf1a3e46ad6c628cbb17f6f1cc9eea5d9ff1/pathlib_abc-0.5.2-py3-none-any.whl
@@ -623,6 +624,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=main#afecb96b3b74318cdd3a095320457f765854a0ea
       - pypi: https://files.pythonhosted.org/packages/03/78/1731da44c2291dfb8a012ee5b55599f9a86c15acc777c3ca4f6b60d2beed/nipost-0.4.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/07/c6/32ce7a8205177795d00f0d9a485eaba8a53b9f497ce9577139e33386491b/smriprep-0.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/10/c2/6604a71269e0c1bd75656d5a001432d16f2cc5b8c057140ec797155c295e/rdflib-7.6.0-py3-none-any.whl
@@ -662,6 +664,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/6c/4d/96c0fea23c2f7fcef2f3a68a4da0464a6f1b86c1f8c900065fb9a448a142/pybtex_apa_style-1.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/6e/cd/47e0401d378b875a28ea695d874685810d925fabf8bb2467039feb94676b/fmriprep-26.0.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6f/b5/d69912134db6809ee323ffea0125ffe860653bc76abb84f3136bc0fece44/indexed_gzip-1.10.3-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/75/55/9c7342e8882328fd11fe8ff14668d8055e78e5a595f5568cf2095ed38c21/sqlalchemy-2.1.10-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
@@ -692,7 +695,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a8/71/9219fe65ef32bddc0b5d14e1d98dfefe9d2c9c1b1d1e93efca1f29fcbd4d/xyzservices-2026.9.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a8/ce/21cb8a932eb80a7946ab2b6f43f0c805341d9ddfd73217cf7b60125da212/tedana-26.1.0-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/ab/7e/4c8abedcd40702a324b09aa510ea0bef9069597477645ed7cecfa9108d32/fmriprep-26.0.0rc1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/ab/c0/f35a8b4ff318381d90e778246799fda35fdcd0790177858a12be1bb1b846/lxml-6.2.1-cp315-cp315-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/ad/c6/d6b378e2f838f1d33720aad15f06026600cd95ac34c05c2fc2911891af72/cryptography-51.0.1-cp315-abi3.abi3t-manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/b1/29/c028a0731e202035f0e2e0bfbf1a3e46ad6c628cbb17f6f1cc9eea5d9ff1/pathlib_abc-0.5.2-py3-none-any.whl
@@ -840,6 +842,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/python_abi-3.14-9_cp314.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - pypi: ./
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=main#afecb96b3b74318cdd3a095320457f765854a0ea
       - pypi: https://files.pythonhosted.org/packages/01/f9/575c8d760eae1fc99651b7cc5efd96ad5379ca4d6b53750b0fb4fe983f34/imagesize-2.0.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/02/10/5da547df7a391dcde17f59520a231527b8571e6f46fc8efb02ccb370ab12/docutils-0.22.4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/03/78/1731da44c2291dfb8a012ee5b55599f9a86c15acc777c3ca4f6b60d2beed/nipost-0.4.0-py3-none-any.whl
@@ -898,6 +901,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/6c/4d/96c0fea23c2f7fcef2f3a68a4da0464a6f1b86c1f8c900065fb9a448a142/pybtex_apa_style-1.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/6e/cd/47e0401d378b875a28ea695d874685810d925fabf8bb2467039feb94676b/fmriprep-26.0.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6f/b5/d69912134db6809ee323ffea0125ffe860653bc76abb84f3136bc0fece44/indexed_gzip-1.10.3-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/71/3b/ddf4b07be846bfa361683729b5948c9c61a87fbdf09e69540d8e586bb7c5/babel-2.19.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl
@@ -942,7 +946,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/a8/71/9219fe65ef32bddc0b5d14e1d98dfefe9d2c9c1b1d1e93efca1f29fcbd4d/xyzservices-2026.9.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a8/ce/21cb8a932eb80a7946ab2b6f43f0c805341d9ddfd73217cf7b60125da212/tedana-26.1.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/aa/a8/0fed9cde3b8197c99b0981bc53ee7f84cc38a3805a4c5f1c1003cda50588/charset_normalizer-3.5.3-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
-      - pypi: https://files.pythonhosted.org/packages/ab/7e/4c8abedcd40702a324b09aa510ea0bef9069597477645ed7cecfa9108d32/fmriprep-26.0.0rc1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/b0/56/255202d03d5fa53d26c5ddf7e9b867d309a464558ccc04719b346a6886dd/lxml-6.2.1-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/b1/29/c028a0731e202035f0e2e0bfbf1a3e46ad6c628cbb17f6f1cc9eea5d9ff1/pathlib_abc-0.5.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl
@@ -1247,6 +1250,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=main#afecb96b3b74318cdd3a095320457f765854a0ea
       - pypi: https://files.pythonhosted.org/packages/03/78/1731da44c2291dfb8a012ee5b55599f9a86c15acc777c3ca4f6b60d2beed/nipost-0.4.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/07/c6/32ce7a8205177795d00f0d9a485eaba8a53b9f497ce9577139e33386491b/smriprep-0.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/08/ee/bd12dbd819e3c3ef51d84f5e88c19b3d358a24f59be739b8b52800a1f6b2/codecarbon-2.7.0-py3-none-any.whl
@@ -1288,6 +1292,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/6c/4d/96c0fea23c2f7fcef2f3a68a4da0464a6f1b86c1f8c900065fb9a448a142/pybtex_apa_style-1.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/6e/cd/47e0401d378b875a28ea695d874685810d925fabf8bb2467039feb94676b/fmriprep-26.0.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6f/b5/d69912134db6809ee323ffea0125ffe860653bc76abb84f3136bc0fece44/indexed_gzip-1.10.3-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/7b/c1/9be4e1a8a30db8729a86628073910e56f85aaf8a659e053f376a2e6ea5a8/tzlocal-5.4.5-py3-none-any.whl
@@ -1314,7 +1319,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a8/71/9219fe65ef32bddc0b5d14e1d98dfefe9d2c9c1b1d1e93efca1f29fcbd4d/xyzservices-2026.9.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a8/ce/21cb8a932eb80a7946ab2b6f43f0c805341d9ddfd73217cf7b60125da212/tedana-26.1.0-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/ab/7e/4c8abedcd40702a324b09aa510ea0bef9069597477645ed7cecfa9108d32/fmriprep-26.0.0rc1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/b1/29/c028a0731e202035f0e2e0bfbf1a3e46ad6c628cbb17f6f1cc9eea5d9ff1/pathlib_abc-0.5.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/b5/0f/b140f44d5dda6bd15944ce0de53902259d7599f651dd43a53b6303984ead/rapidfuzz-3.14.7-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
@@ -1370,6 +1374,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/python_abi-3.14-9_cp314.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - pypi: ./
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=main#afecb96b3b74318cdd3a095320457f765854a0ea
       - pypi: https://files.pythonhosted.org/packages/03/78/1731da44c2291dfb8a012ee5b55599f9a86c15acc777c3ca4f6b60d2beed/nipost-0.4.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/07/c6/32ce7a8205177795d00f0d9a485eaba8a53b9f497ce9577139e33386491b/smriprep-0.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl
@@ -1423,6 +1428,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/6c/4d/96c0fea23c2f7fcef2f3a68a4da0464a6f1b86c1f8c900065fb9a448a142/pybtex_apa_style-1.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/6e/cd/47e0401d378b875a28ea695d874685810d925fabf8bb2467039feb94676b/fmriprep-26.0.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/6f/b5/d69912134db6809ee323ffea0125ffe860653bc76abb84f3136bc0fece44/indexed_gzip-1.10.3-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/73/c3/cec6a3cbaadfdcc02bd6ff02f3abfe09eaa7f4d4e0a525a1e3a3f4bce49c/scikit_image-0.26.0-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl
@@ -1464,7 +1470,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/a8/71/9219fe65ef32bddc0b5d14e1d98dfefe9d2c9c1b1d1e93efca1f29fcbd4d/xyzservices-2026.9.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a8/ce/21cb8a932eb80a7946ab2b6f43f0c805341d9ddfd73217cf7b60125da212/tedana-26.1.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/aa/a8/0fed9cde3b8197c99b0981bc53ee7f84cc38a3805a4c5f1c1003cda50588/charset_normalizer-3.5.3-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
-      - pypi: https://files.pythonhosted.org/packages/ab/7e/4c8abedcd40702a324b09aa510ea0bef9069597477645ed7cecfa9108d32/fmriprep-26.0.0rc1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/b0/56/255202d03d5fa53d26c5ddf7e9b867d309a464558ccc04719b346a6886dd/lxml-6.2.1-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/b1/29/c028a0731e202035f0e2e0bfbf1a3e46ad6c628cbb17f6f1cc9eea5d9ff1/pathlib_abc-0.5.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl
@@ -7503,6 +7508,7 @@ packages:
   requires_dist:
   - click
   - codecarbon>=2
+  - fmripost @ git+https://github.com/nipreps/fmripost.git@main
   - fmriprep>=26.0.0rc1
   - matplotlib>=3.10
   - migas>=0.4.0
@@ -7528,6 +7534,26 @@ packages:
   - smriprep>=0.21.0
   - templateflow>=25.0
   - toml>=0.10
+  requires_python: '>=3.13'
+- pypi: git+https://github.com/nipreps/fmripost.git?rev=main#afecb96b3b74318cdd3a095320457f765854a0ea
+  name: fmripost
+  version: 0.1.dev3+gafecb96b3
+  requires_dist:
+  - acres
+  - fmriprep>=26.0.0
+  - msgspec>=0.19
+  - nibabel>=5.3
+  - nipost[bids]>=0.4
+  - nipype>=1.12.0
+  - nitransforms>=25.0.1
+  - niworkflows>=1.17.0
+  - numpy>=2.2
+  - packaging>=24.2
+  - pandas>=2.3
+  - pybids>=0.21
+  - pyyaml>=6.0.2
+  - sdcflows>=2.18.0
+  - smriprep>=0.21.0
   requires_python: '>=3.13'
 - pypi: https://files.pythonhosted.org/packages/01/f9/575c8d760eae1fc99651b7cc5efd96ad5379ca4d6b53750b0fb4fe983f34/imagesize-2.0.1-py3-none-any.whl
   name: imagesize
@@ -8960,6 +8986,79 @@ packages:
   version: 2026.11.20
   sha256: 7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
   requires_python: '>=3.7'
+- pypi: https://files.pythonhosted.org/packages/6e/cd/47e0401d378b875a28ea695d874685810d925fabf8bb2467039feb94676b/fmriprep-26.0.0-py3-none-any.whl
+  name: fmriprep
+  version: 26.0.0
+  sha256: 0a465586d8f655cfeb82c61776d005a14b4fd8fa9bccf881cb41f83cb3d3b0e7
+  requires_dist:
+  - acres>=0.5.0
+  - apscheduler>=3.11.0
+  - codecarbon>=2.7.0
+  - looseversion>=1.3
+  - matplotlib>=3.10
+  - nibabel>=5.3.0
+  - nipost[bids]>=0.4.0
+  - nipype>=1.12.0
+  - nireports>=25.3.0
+  - nitime>=0.12
+  - nitransforms>=25.0.1
+  - niworkflows>=1.17.0
+  - numpy>=2.2
+  - packaging>=24.2
+  - pandas>=2.3
+  - psutil>=6.1.0
+  - pybids>=0.21
+  - requests>=2.32.4
+  - scipy>=1.15
+  - sdcflows>=2.18.0
+  - smriprep>=0.21.0
+  - tedana>=26.1.0
+  - templateflow>=25.0
+  - toml>=0.10
+  - transforms3d>=0.4.2
+  - coverage[toml]>=7.6.2 ; extra == 'all'
+  - fuzzywuzzy ; extra == 'all'
+  - migas>=0.5.1 ; extra == 'all'
+  - pydot>=1.2.3 ; extra == 'all'
+  - pytest-cov>=6.0.0 ; extra == 'all'
+  - pytest-env>=1.1.4 ; extra == 'all'
+  - pytest-xdist>=3.7.0 ; extra == 'all'
+  - pytest>=8.3.3 ; extra == 'all'
+  - python-levenshtein ; extra == 'all'
+  - sentry-sdk>=2.13.0 ; extra == 'all'
+  - sphinx-argparse!=0.5.0 ; extra == 'all'
+  - sphinx-rtd-theme>=0.5.2 ; extra == 'all'
+  - sphinx>=5 ; extra == 'all'
+  - datalad ; extra == 'container'
+  - datalad-osf ; extra == 'container'
+  - migas>=0.5.1 ; extra == 'container'
+  - sentry-sdk>=2.13.0 ; extra == 'container'
+  - pre-commit ; extra == 'dev'
+  - ruff ; extra == 'dev'
+  - pydot>=1.2.3 ; extra == 'doc'
+  - sphinx-argparse!=0.5.0 ; extra == 'doc'
+  - sphinx-rtd-theme>=0.5.2 ; extra == 'doc'
+  - sphinx>=5 ; extra == 'doc'
+  - pydot>=1.2.3 ; extra == 'docs'
+  - sphinx-argparse!=0.5.0 ; extra == 'docs'
+  - sphinx-rtd-theme>=0.5.2 ; extra == 'docs'
+  - sphinx>=5 ; extra == 'docs'
+  - duecredit ; extra == 'duecredit'
+  - fuzzywuzzy ; extra == 'maint'
+  - python-levenshtein ; extra == 'maint'
+  - migas>=0.5.1 ; extra == 'telemetry'
+  - sentry-sdk>=2.13.0 ; extra == 'telemetry'
+  - coverage[toml]>=7.6.2 ; extra == 'test'
+  - pytest-cov>=6.0.0 ; extra == 'test'
+  - pytest-env>=1.1.4 ; extra == 'test'
+  - pytest-xdist>=3.7.0 ; extra == 'test'
+  - pytest>=8.3.3 ; extra == 'test'
+  - coverage[toml]>=7.6.2 ; extra == 'tests'
+  - pytest-cov>=6.0.0 ; extra == 'tests'
+  - pytest-env>=1.1.4 ; extra == 'tests'
+  - pytest-xdist>=3.7.0 ; extra == 'tests'
+  - pytest>=8.3.3 ; extra == 'tests'
+  requires_python: '>=3.13'
 - pypi: https://files.pythonhosted.org/packages/6f/b5/d69912134db6809ee323ffea0125ffe860653bc76abb84f3136bc0fece44/indexed_gzip-1.10.3-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
   name: indexed-gzip
   version: 1.10.3
@@ -9797,79 +9896,6 @@ packages:
   version: 3.5.3
   sha256: ee9de080e8d6221bbe4ba2667367b1cee0f47a53f60ffc5e431b698cd2f2b214
   requires_python: '>=3.7'
-- pypi: https://files.pythonhosted.org/packages/ab/7e/4c8abedcd40702a324b09aa510ea0bef9069597477645ed7cecfa9108d32/fmriprep-26.0.0rc1-py3-none-any.whl
-  name: fmriprep
-  version: 26.0.0rc1
-  sha256: d47c729776430ca33e3cdffa85cf574ddd83c7a18312677a0a4112aedf3ba160
-  requires_dist:
-  - acres>=0.5.0
-  - apscheduler>=3.11.0
-  - codecarbon>=2.7.0
-  - looseversion>=1.3
-  - matplotlib>=3.10
-  - nibabel>=5.3.0
-  - nipost[bids]>=0.4.0
-  - nipype>=1.12.0
-  - nireports>=25.3.0
-  - nitime>=0.12
-  - nitransforms>=25.0.1
-  - niworkflows>=1.17.0
-  - numpy>=2.2
-  - packaging>=24.2
-  - pandas>=2.3
-  - psutil>=6.1.0
-  - pybids>=0.21
-  - requests>=2.32.4
-  - scipy>=1.15
-  - sdcflows>=2.18.0
-  - smriprep>=0.21.0
-  - tedana>=26.1.0
-  - templateflow>=25.0
-  - toml>=0.10
-  - transforms3d>=0.4.2
-  - coverage[toml]>=7.6.2 ; extra == 'all'
-  - fuzzywuzzy ; extra == 'all'
-  - migas>=0.5.1 ; extra == 'all'
-  - pydot>=1.2.3 ; extra == 'all'
-  - pytest-cov>=6.0.0 ; extra == 'all'
-  - pytest-env>=1.1.4 ; extra == 'all'
-  - pytest-xdist>=3.7.0 ; extra == 'all'
-  - pytest>=8.3.3 ; extra == 'all'
-  - python-levenshtein ; extra == 'all'
-  - sentry-sdk>=2.13.0 ; extra == 'all'
-  - sphinx-argparse!=0.5.0 ; extra == 'all'
-  - sphinx-rtd-theme>=0.5.2 ; extra == 'all'
-  - sphinx>=5 ; extra == 'all'
-  - datalad ; extra == 'container'
-  - datalad-osf ; extra == 'container'
-  - migas>=0.5.1 ; extra == 'container'
-  - sentry-sdk>=2.13.0 ; extra == 'container'
-  - pre-commit ; extra == 'dev'
-  - ruff ; extra == 'dev'
-  - pydot>=1.2.3 ; extra == 'doc'
-  - sphinx-argparse!=0.5.0 ; extra == 'doc'
-  - sphinx-rtd-theme>=0.5.2 ; extra == 'doc'
-  - sphinx>=5 ; extra == 'doc'
-  - pydot>=1.2.3 ; extra == 'docs'
-  - sphinx-argparse!=0.5.0 ; extra == 'docs'
-  - sphinx-rtd-theme>=0.5.2 ; extra == 'docs'
-  - sphinx>=5 ; extra == 'docs'
-  - duecredit ; extra == 'duecredit'
-  - fuzzywuzzy ; extra == 'maint'
-  - python-levenshtein ; extra == 'maint'
-  - migas>=0.5.1 ; extra == 'telemetry'
-  - sentry-sdk>=2.13.0 ; extra == 'telemetry'
-  - coverage[toml]>=7.6.2 ; extra == 'test'
-  - pytest-cov>=6.0.0 ; extra == 'test'
-  - pytest-env>=1.1.4 ; extra == 'test'
-  - pytest-xdist>=3.7.0 ; extra == 'test'
-  - pytest>=8.3.3 ; extra == 'test'
-  - coverage[toml]>=7.6.2 ; extra == 'tests'
-  - pytest-cov>=6.0.0 ; extra == 'tests'
-  - pytest-env>=1.1.4 ; extra == 'tests'
-  - pytest-xdist>=3.7.0 ; extra == 'tests'
-  - pytest>=8.3.3 ; extra == 'tests'
-  requires_python: '>=3.13'
 - pypi: https://files.pythonhosted.org/packages/ab/c0/f35a8b4ff318381d90e778246799fda35fdcd0790177858a12be1bb1b846/lxml-6.2.1-cp315-cp315-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
   name: lxml
   version: 6.2.1
