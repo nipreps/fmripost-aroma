@@ -20,7 +20,6 @@ classifiers = [
 dependencies = [
   "click",
   "codecarbon >= 2",
-  "fmriprep >= 26.0.0rc1",
   "fmripost >= 0.2.0",
   "matplotlib >= 3.10",
   "migas >= 0.4.0",

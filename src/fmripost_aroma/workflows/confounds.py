@@ -89,7 +89,7 @@ def init_motion_confounds_wf(
         )
 
     if hmc_method == '3dvolreg':
-        from fmriprep.interfaces.confounds import AFNIMotionParams as MotionParams
+        from fmripost.interfaces.confounds import AFNIMotionParams as MotionParams
     else:
         MotionParams = FSLMotionParams
 
@@ -222,8 +222,8 @@ def init_carpetplot_wf(
     out_carpetplot
         Path of the generated SVG file
     """
+    from fmripost.interfaces.confounds import FMRISummary
     from fmripost.interfaces.nipost import NiPostResampleImage
-    from fmriprep.interfaces.confounds import FMRISummary
     from nipype.interfaces import utility as niu
     from nipype.pipeline import engine as pe
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow

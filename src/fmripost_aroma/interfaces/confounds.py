@@ -4,7 +4,7 @@ import os
 
 import numpy as np
 import pandas as pd
-from fmriprep.interfaces.confounds import _FMRISummaryInputSpec
+from fmripost.interfaces.confounds import _FMRISummaryInputSpec
 from nipype.interfaces.base import (
     BaseInterfaceInputSpec,
     File,
