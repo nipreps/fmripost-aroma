@@ -21,7 +21,7 @@ dependencies = [
   "click",
   "codecarbon >= 2",
   "fmriprep >= 26.0.0rc1",
-  "fmripost @ git+https://github.com/nipreps/fmripost.git@main",
+  "fmripost >= 0.2.0",
   "matplotlib >= 3.10",
   "migas >= 0.4.0",
   "msgspec >= 0.19",
@@ -71,9 +71,6 @@ test = [
   "pytest-cov >= 7.1",
   "pytest-env >= 1.9",
 ]
-
-[tool.hatch.metadata]
-allow-direct-references = true
 
 [tool.hatch.version]
 source = "vcs"
