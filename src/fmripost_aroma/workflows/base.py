@@ -146,13 +146,13 @@ def init_single_subject_wf(subject_id: str):
     8.  Warp BOLD to requested output spaces and denoise with ICA-AROMA.
 
     """
+    from fmripost.utils.collect import drop_echo
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
     from niworkflows.interfaces.bids import BIDSInfo
     from niworkflows.interfaces.nilearn import NILEARN_VERSION
 
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
     from fmripost_aroma.interfaces.reportlets import AboutSummary, SubjectSummary
-    from fmripost_aroma.utils.collect import drop_echo
 
     spaces = config.workflow.spaces
 
@@ -276,11 +276,12 @@ def init_single_run_wf(bold_file):
     the run is processed as fMRIPrep's optimally combined series, and its outputs and
     workflows are named without the ``echo`` entity.
     """
+    from fmripost.utils.collect import collect_run, drop_echo, run_echoes
+    from fmripost.utils.misc import estimate_bold_mem_usage
+    from fmripost.utils.planning import get_output_spaces, plan_run
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
 
-    from fmripost_aroma.utils.collect import collect_run, drop_echo, run_echoes
-    from fmripost_aroma.utils.misc import estimate_bold_mem_usage
-    from fmripost_aroma.utils.planning import get_output_spaces, plan_run
+    from fmripost_aroma.utils.processing import PROCESSING_SPACE, REQUIRED_REFERENCES
     from fmripost_aroma.workflows.aroma import init_denoise_wf, init_ica_aroma_wf
     from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
 
@@ -301,6 +302,8 @@ def init_single_run_wf(bold_file):
     run_inputs = collect_run(
         bold_file,
         fmriprep_dirs=datasets,
+        processing_space=PROCESSING_SPACE,
+        required_references=REQUIRED_REFERENCES,
         references=output_spaces,
         cifti_density=config.workflow.cifti_output or None,
         filters=config.execution.bids_filters,
@@ -323,6 +326,8 @@ def init_single_run_wf(bold_file):
     plan = plan_run(
         run_inputs,
         output_spaces,
+        processing_space=PROCESSING_SPACE,
+        required_references=REQUIRED_REFERENCES,
         has_raw_bold=bool(config.execution.derivatives),
         multi_echo=multi_echo,
         force_resample='resample' in (config.workflow.force or ()),
@@ -495,20 +500,21 @@ def _init_motion_confounds(*, bold_file, run_inputs, fmriprep_dirs, has_raw_bold
         confounds are used.
     dummy_scans
         The number of initial volumes ICA-AROMA and denoising skip, and its source
-        (see :class:`~fmripost_aroma.utils.planning.DummyScans`): ``--dummy-scans``
+        (see :class:`~fmripost.utils.planning.DummyScans`): ``--dummy-scans``
         (``'user'``) if set, or else the number of non-steady-state volumes in the
         confounds (``'confounds'``, or for the stand-in, how fMRIPrep's count was found).
 
     """
     from functools import partial
 
-    from fmripost_aroma.utils import fmriprep_records as records
-    from fmripost_aroma.utils.planning import (
+    from fmripost.utils import fmriprep_records as records
+    from fmripost.utils.planning import (
         DummyScans,
         agreed_setting,
         missing_for_motion,
         resolve_dummy_scans,
     )
+
     from fmripost_aroma.workflows.confounds import init_motion_confounds_wf
 
     user_dummy_scans = config.workflow.dummy_scans
@@ -609,7 +615,8 @@ def denoised_provenance(
         matrix and classifications.
 
     """
-    from fmripost_aroma.utils import fmriprep_records as records
+    from fmripost.utils import fmriprep_records as records
+
     from fmripost_aroma.utils.sidecars import (
         collected_timing,
         denoised_metadata,
@@ -661,7 +668,8 @@ def cifti_provenance(cifti_file, *, metadata, dummy_scans):
         matrix and classifications.
 
     """
-    from fmripost_aroma.utils import fmriprep_records as records
+    from fmripost.utils import fmriprep_records as records
+
     from fmripost_aroma.utils.sidecars import collected_timing, denoised_metadata
 
     # BIDS (and fMRIPrep) name the sidecar without the .dtseries extension; older

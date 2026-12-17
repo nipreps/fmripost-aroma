@@ -38,3 +38,89 @@ def test_bold_filters(workflow_config, monkeypatch):
     monkeypatch.setattr(config.execution, 'task_id', 'nback')
     assert bold_filters('01') == {'task': 'nback', 'run': 1, 'subject': '01'}
     assert config.execution.bids_filters == {'task': 'rest', 'run': 1}
+
+
+def test_settings_are_passed_to_fmripost(workflow_config, monkeypatch, tmp_path):
+    """Each function passes this tool's configuration on to fmripost.workflows.runs."""
+    from fmripost.workflows import runs as shared
+
+    from fmripost_aroma.utils import processing
+    from fmripost_aroma.workflows import runs
+
+    calls = {}
+
+    def _record(name):
+        def _call(*args, **kwargs):
+            calls[name] = (args, kwargs)
+
+        return _call
+
+    for name in (
+        'collect_bold_files',
+        'fmriprep_dirs',
+        'init_space_buffers',
+        'resolve_generation',
+        'estimator_methods',
+        'log_run_inputs',
+        'clean_datasinks',
+    ):
+        monkeypatch.setattr(shared, name, _record(name))
+
+    layout = object()
+    monkeypatch.setattr(config.execution, 'bids_dir', tmp_path / 'bids')
+    monkeypatch.setattr(config.execution, 'derivatives', {'fmriprep': tmp_path / 'deriv'})
+    monkeypatch.setattr(config.execution, 'layout', layout)
+    monkeypatch.setattr(config.execution, 'output_dir', tmp_path / 'out')
+    monkeypatch.setattr(config.execution, 'run_uuid', 'uuid')
+    monkeypatch.setattr(config.workflow, 'force', ['resample'])
+    monkeypatch.setattr(config.workflow, 'ignore', None)
+    monkeypatch.setattr(config.workflow, 'slice_time_ref', 0.25)
+    generation = {
+        'layout': layout,
+        'force': ['resample'],
+        'ignore': (),
+        'slice_time_ref': 0.25,
+    }
+
+    runs.collect_bold_files('01')
+    assert calls['collect_bold_files'] == (
+        ('01',),
+        {
+            'bids_dir': tmp_path / 'bids',
+            'processing_space': processing.PROCESSING_SPACE,
+            'layout': layout,
+            'derivatives': {'fmriprep': tmp_path / 'deriv'},
+            'bids_filters': None,
+            'task_id': None,
+        },
+    )
+
+    runs.fmriprep_dirs()
+    assert calls['fmriprep_dirs'] == (
+        (),
+        {'bids_dir': tmp_path / 'bids', 'derivatives': {'fmriprep': tmp_path / 'deriv'}},
+    )
+
+    runs.init_space_buffers('wf', plan='plan')
+    assert calls['init_space_buffers'] == (('wf',), {'plan': 'plan', **generation})
+
+    runs.resolve_generation(bold_file='bold.nii.gz')
+    assert calls['resolve_generation'] == ((), {'bold_file': 'bold.nii.gz', **generation})
+
+    runs.estimator_methods(run_inputs='inputs', bold_file='bold.nii.gz', configs=[])
+    assert calls['estimator_methods'] == (
+        (),
+        {'run_inputs': 'inputs', 'bold_file': 'bold.nii.gz', 'configs': [], 'layout': layout},
+    )
+
+    runs.log_run_inputs('inputs')
+    assert calls['log_run_inputs'] == (
+        ('inputs',),
+        {'output_dir': tmp_path / 'out', 'run_uuid': 'uuid'},
+    )
+
+    runs.clean_datasinks('wf', 'source.nii.gz')
+    assert calls['clean_datasinks'] == (
+        ('wf', 'source.nii.gz'),
+        {'output_dir': tmp_path / 'out'},
+    )

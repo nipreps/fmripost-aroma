@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from fmripost.utils.collect import RunInputs
+from fmripost.utils.planning import DummyScans, SpacePlan, StcDecision
 
 from fmripost_aroma import config
-from fmripost_aroma.utils.collect import RunInputs
-from fmripost_aroma.utils.planning import DummyScans, SpacePlan, StcDecision
 from fmripost_aroma.utils.sidecars import denoised_metadata, timing_metadata
 from fmripost_aroma.workflows.base import denoised_provenance
 from fmripost_aroma.workflows.runs import Generation
@@ -417,7 +417,8 @@ def test_write_model_files(tmp_path):
 
 
 def test_fit_reports_resample_dseg_with_nipost():
-    from fmripost_aroma.interfaces.nipost import NiPostResampleImage
+    from fmripost.interfaces.nipost import NiPostResampleImage
+
     from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
 
     workflow = init_func_fit_reports_wf(output_dir='/out')
@@ -434,7 +435,8 @@ def test_fit_reports_resample_dseg_with_nipost():
 
 
 def test_carpetplot_resamples_parcellation_with_nipost():
-    from fmripost_aroma.interfaces.nipost import NiPostResampleImage
+    from fmripost.interfaces.nipost import NiPostResampleImage
+
     from fmripost_aroma.workflows.confounds import init_carpetplot_wf
 
     workflow = init_carpetplot_wf(mem_gb=1, metadata={'RepetitionTime': 2.0}, cifti_output=False)
@@ -506,7 +508,7 @@ def touched(tmp_path):
 
 def test_boilerplate_names_nipost_and_sdc(touched):
     tmp_path = touched
-    from fmripost_aroma.workflows.resampling import TargetGrid, init_bold_resample_wf
+    from fmripost.workflows.resampling import TargetGrid, init_bold_resample_wf
 
     run_inputs = RunInputs(
         bold_file=str(tmp_path / 'bold.nii.gz'),
@@ -557,7 +559,7 @@ def test_boilerplate_names_nipost_and_sdc(touched):
 )
 def test_boilerplate_describes_stc(touched, stc, expected):
     tmp_path = touched
-    from fmripost_aroma.workflows.resampling import init_bold_minimal_wf
+    from fmripost.workflows.resampling import init_bold_minimal_wf
 
     workflow = init_bold_minimal_wf(
         bold_file=str(tmp_path / 'bold.nii.gz'),

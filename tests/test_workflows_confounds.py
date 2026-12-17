@@ -7,9 +7,9 @@ import nibabel as nb
 import numpy as np
 import pandas as pd
 import pytest
+from fmripost.utils.collect import RunInputs
 
 from fmripost_aroma import config
-from fmripost_aroma.utils.collect import RunInputs
 
 MOTION_COLUMNS = ['trans_x', 'trans_y', 'trans_z', 'rot_x', 'rot_y', 'rot_z']
 
@@ -197,7 +197,8 @@ def _run_inputs(**kwargs):
 
 
 def test_fmriprep_confounds_are_used(tmp_path, user_dummy_scans):
-    from fmripost_aroma.utils.planning import DummyScans
+    from fmripost.utils.planning import DummyScans
+
     from fmripost_aroma.workflows.base import _init_motion_confounds
 
     confounds = tmp_path / 'confounds.tsv'
@@ -265,7 +266,8 @@ def test_standin_confounds(
     detected,
     expected,
 ):
-    from fmripost_aroma.utils import fmriprep_records as records
+    from fmripost.utils import fmriprep_records as records
+
     from fmripost_aroma.workflows.base import _init_motion_confounds
 
     _write_fmriprep_config(tmp_path, workflow_config)
@@ -346,10 +348,10 @@ def build_single_run_wf(
     """
     from types import SimpleNamespace
 
+    from fmripost.utils import collect
+    from fmripost.utils import fmriprep_records as records
     from niworkflows.utils.spaces import Reference, SpatialReferences
 
-    from fmripost_aroma.utils import collect
-    from fmripost_aroma.utils import fmriprep_records as records
     from fmripost_aroma.utils.docs import mock_config
     from fmripost_aroma.workflows.base import init_single_run_wf
 

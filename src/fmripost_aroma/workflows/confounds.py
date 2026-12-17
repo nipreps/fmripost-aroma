@@ -222,6 +222,7 @@ def init_carpetplot_wf(
     out_carpetplot
         Path of the generated SVG file
     """
+    from fmripost.interfaces.nipost import NiPostResampleImage
     from fmriprep.interfaces.confounds import FMRISummary
     from nipype.interfaces import utility as niu
     from nipype.pipeline import engine as pe
@@ -231,7 +232,6 @@ def init_carpetplot_wf(
     from fmripost_aroma.config import DEFAULT_MEMORY_MIN_GB
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
     from fmripost_aroma.interfaces.confounds import CiftiSummary
-    from fmripost_aroma.interfaces.nipost import NiPostResampleImage
 
     inputnode = pe.Node(
         niu.IdentityInterface(

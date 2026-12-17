@@ -24,13 +24,13 @@
 
 from __future__ import annotations
 
+from fmripost.interfaces.nipost import NiPostResampleImage
 from nipype.interfaces import utility as niu
 from nipype.pipeline import engine as pe
 from niworkflows.utils.images import dseg_label
 
 from fmripost_aroma.config import DEFAULT_MEMORY_MIN_GB
 from fmripost_aroma.interfaces.bids import DerivativesDataSink
-from fmripost_aroma.interfaces.nipost import NiPostResampleImage
 
 
 def init_func_fit_reports_wf(
