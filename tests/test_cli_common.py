@@ -122,7 +122,8 @@ def test_force_and_ignore_stored(tmp_path, restore_config):
 
 def test_default_output_spaces(tmp_path, restore_config):
     """Without --output-spaces, outputs are written in the default spaces."""
-    from fmripost_aroma.utils.planning import get_output_spaces
+    from fmripost.utils.planning import get_output_spaces
+
     from fmripost_aroma.utils.processing import DEFAULT_OUTPUT_SPACES
 
     config = restore_config

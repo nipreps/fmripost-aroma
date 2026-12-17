@@ -1,9 +1,8 @@
 """What fMRIPost-AROMA processes.
 
-The modules shared by the fMRIPost pipelines (:mod:`~fmripost_aroma.utils.collect`,
-:mod:`~fmripost_aroma.utils.planning`, :mod:`~fmripost_aroma.utils.fmriprep_records`,
-:mod:`~fmripost_aroma.interfaces.nipost` and :mod:`~fmripost_aroma.workflows.resampling`)
-are the same in every pipeline. What differs between pipelines is set here.
+The code shared by the fMRIPost pipelines is in the :mod:`fmripost` package, which
+takes what differs between pipelines as arguments. Those values are set here, and
+passed to it by :mod:`fmripost_aroma.workflows.runs` and :mod:`fmripost_aroma.workflows.base`.
 """
 
 #: The output reference the pipeline's processing runs in, as a ``(space, spec)`` pair.

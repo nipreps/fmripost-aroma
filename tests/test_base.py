@@ -149,7 +149,7 @@ def _references(*specs):
 )
 def test_get_output_spaces_drops_aliases(specs, expected):
     """Aliases would write the same files, so each is requested once."""
-    from fmripost_aroma.utils.planning import get_output_spaces
+    from fmripost.utils.planning import get_output_spaces
 
     assert get_output_spaces(_references(*specs)) == expected
 
@@ -211,9 +211,9 @@ def test_init_spaces_keeps_empty_cli_request(tmp_path):
 @pytest.mark.parametrize('angle', [0.0, np.pi / 4, np.pi / 7])
 def test_target_shape_bounds_sampling_reference(tmp_path, angle):
     """The memory estimate's grid is at least as large as GenerateSamplingReference's."""
+    from fmripost.workflows.resampling import TargetGrid
     from niworkflows.interfaces.nibabel import GenerateSamplingReference
 
-    from fmripost_aroma.workflows.resampling import TargetGrid
     from fmripost_aroma.workflows.runs import target_shape
 
     rotation = np.eye(4)
@@ -282,7 +282,8 @@ def test_denoised_outputs_drop_source_entities(tmp_path):
 
 
 def test_space_slug():
-    from fmripost_aroma.utils.planning import SpacePlan
+    from fmripost.utils.planning import SpacePlan
+
     from fmripost_aroma.workflows.runs import space_slug
 
     plan = SpacePlan('MNIPediatricAsym', {'cohort': '1', 'res': '2'}, 'collect', 'template')

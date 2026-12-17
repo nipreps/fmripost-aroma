@@ -254,7 +254,8 @@ def test_denoised_cifti_name(tmp_path, ica):
 
 
 def test_cifti_provenance(tmp_path):
-    from fmripost_aroma.utils.planning import DummyScans
+    from fmripost.utils.planning import DummyScans
+
     from fmripost_aroma.workflows.base import cifti_provenance
 
     cifti = tmp_path / 'sub-01_task-rest_space-fsLR_den-91k_bold.dtseries.nii'

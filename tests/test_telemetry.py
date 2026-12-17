@@ -91,7 +91,7 @@ def _guarded_imports(tree):
 )
 def test_package_imports_resolve(path, module, name, monkeypatch):
     """Every fmripost_aroma module and name imported anywhere in the package exists."""
-    # Importing fmripost_aroma._warnings replaces these for the rest of the session.
+    # Importing fmripost._warnings replaces these for the rest of the session.
     monkeypatch.setattr(warnings, 'warn', warnings.warn)
     monkeypatch.setattr(warnings, 'showwarning', warnings.showwarning)
     mod = importlib.import_module(module)
