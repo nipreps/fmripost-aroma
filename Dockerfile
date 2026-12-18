@@ -205,6 +205,9 @@ ENV PATH="/app/.pixi/envs/default/bin:$PATH" \
     CPATH="/app/.pixi/envs/default/include:$CPATH" \
     LD_LIBRARY_PATH="/app/.pixi/envs/default/lib:$LD_LIBRARY_PATH"
 
+# Connectome Workbench, for surface and CIFTI outputs; fail the build if it does not run
+RUN wb_command -version
+
 # Templates that (nearly) every run uses; see scripts/fetch_templates.py
 COPY --link --from=templates /templateflow /home/fmripost_aroma/.cache/templateflow
 RUN chmod -R go=u $HOME/.cache/templateflow
