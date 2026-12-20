@@ -120,18 +120,32 @@ Its JSON sidecar records how the series was made:
     number came from: ``--dummy-scans`` (``user``), the non-steady-state columns of
     the confounds (``confounds``), ``fmriprep.toml``, or detection (``detected``).
 
-With ``--cifti-output`` (see :ref:`cifti_outputs`), *fMRIPrep*'s CIFTI dense time
-series is denoised too, at every grayordinate::
+In a surface output space (see :ref:`output-spaces`), each hemisphere is denoised
+and written on its own, with its own sidecar::
+
+  sub-<label>/
+    func/
+      sub-<label>_[specifiers]_hemi-<L|R>_space-<space>[_den-<density>]_desc-<method>Denoised_bold.func.gii
+      sub-<label>_[specifiers]_hemi-<L|R>_space-<space>[_den-<density>]_desc-<method>Denoised_bold.json
+
+A surface series collected from *fMRIPrep* has the fields above, with *fMRIPrep*'s
+timing. A generated one has the timing of the series in the anatomical reference it
+was sampled from, and its ``Sources`` also list the surfaces, spheres and good-voxels
+mask it was sampled with.
+
+With ``--cifti-output`` (see :ref:`cifti_outputs`), a CIFTI dense time series is
+denoised too, at every grayordinate::
 
   sub-<label>/
     func/
       sub-<label>_[specifiers]_space-fsLR_den-<density>_desc-<method>Denoised_bold.dtseries.nii
       sub-<label>_[specifiers]_space-fsLR_den-<density>_desc-<method>Denoised_bold.json
 
-Its sidecar keeps the description of the grayordinates and the timing from
-*fMRIPrep*'s, and adds ``Sources`` (*fMRIPrep*'s dense time series, the mixing matrix
-and the classifications) and ``NonSteadyStateVolumes`` and
-``NonSteadyStateVolumesSource``, as above.
+Its sidecar keeps the description of the grayordinates (from *fMRIPrep*'s sidecar,
+or from the generation of the file) and adds ``Sources`` and ``NonSteadyStateVolumes``
+and ``NonSteadyStateVolumesSource``, as above.
+A collected file keeps *fMRIPrep*'s timing; a generated one has the timing of the
+MNI152NLin6Asym series its subcortical structures come from.
 
 ``dataset_description.json`` lists, in ``GeneratedBy``, fMRIPost-AROMA, the version of
 *nipost* that resampled any series fMRIPost-AROMA generated, and the *fMRIPrep* run

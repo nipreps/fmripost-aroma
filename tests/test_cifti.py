@@ -1,4 +1,4 @@
-"""Tests for denoising CIFTI dense time series."""
+"""Tests for denoising CIFTI dense time series and GIFTI (surface) time series."""
 
 import json
 import os
@@ -199,8 +199,8 @@ def test_denoise_wf_for_cifti(tmp_path):
         workflow = init_denoise_wf(
             bold_file='sub-01_task-rest_bold.nii.gz',
             metadata={'RepetitionTime': TR},
-            entities={'space': 'fsLR', 'density': '91k'},
-            cifti=True,
+            entities={'space': 'fsLR', 'den': '91k'},
+            kind='cifti',
             name='denoise_fsLR_den_91k_wf',
         )
 
@@ -319,10 +319,16 @@ def test_single_run_wf_denoises_cifti(tmp_path, monkeypatch):
     cifti = _write_cifti(tmp_path / 'bold.dtseries.nii', np.zeros((6, 38), 'f4'))
     workflow, _, _ = build_single_run_wf(tmp_path, monkeypatch, cifti_output='91k', cifti=cifti)
 
+    # fMRIPrep's dense time series is collected into its buffer, and denoised from it
+    buffer = workflow.get_node('buffer_fsLR_den_91k')
+    assert buffer.inputs.bold_cifti == cifti
     denoise_wf = workflow.get_node('denoise_fsLR_den_91k_wf')
-    assert denoise_wf.get_node('inputnode').inputs.bold_file == cifti
+    connections = workflow._graph.get_edge_data(buffer, denoise_wf)['connect']
+    assert connections == [('bold_cifti', 'inputnode.bold_file')]
     assert denoise_wf.get_node('inputnode').inputs.skip_vols == 2
     assert denoise_wf.get_node('source_uris').inputs.in1 == [cifti]
+    # Its metadata is fMRIPrep's sidecar, read while building the workflow
+    assert denoise_wf.get_node('merge_metadata') is None
     connections = workflow._graph.get_edge_data(
         workflow.get_node('aroma_task_rest_wf'),
         denoise_wf,
@@ -332,13 +338,17 @@ def test_single_run_wf_denoises_cifti(tmp_path, monkeypatch):
     assert workflow.get_node('denoise_fsLR_den_91k_wf.ds_denoised_nonaggr').inputs.density == (
         '91k'
     )
-    assert 'CIFTI dense time series (91k grayordinates) was denoised' in workflow.visit_desc()
+    assert workflow.get_node('denoise_fsLR_den_91k_wf.nonaggr_carpet_wf') is not None
+    assert 'every grayordinate for the CIFTI dense time series' in workflow.visit_desc()
 
 
 def test_single_run_wf_requires_cifti(tmp_path, monkeypatch):
+    """Without fMRIPrep's dense time series or the surfaces to generate it, planning fails."""
     from tests.test_workflows_confounds import build_single_run_wf
 
-    with pytest.raises(ValueError, match='cannot generate CIFTI outputs'):
+    with pytest.raises(
+        ValueError, match=r'Cannot generate these output spaces(.|\n)*fsLR:den-170k'
+    ):
         build_single_run_wf(tmp_path, monkeypatch, cifti_output='170k')
 
 
@@ -393,3 +403,372 @@ def test_cifti_summary(tmp_path, monkeypatch, n_vertices):
     out_file = Path(result.outputs.out_file)
     assert out_file.name == 'bold.dtseries_fmriplot.svg'
     assert out_file.read_text().lstrip().startswith('<?xml')
+
+
+def _write_gifti(path, data):
+    """A GIFTI time series of the left hemisphere, one data array per volume."""
+    darrays = [
+        nb.gifti.GiftiDataArray(
+            row.astype('f4'),
+            intent='NIFTI_INTENT_TIME_SERIES',
+            datatype='NIFTI_TYPE_FLOAT32',
+            meta=nb.gifti.GiftiMetaData({'volume': str(volume)}),
+        )
+        for volume, row in enumerate(data)
+    ]
+    meta = nb.gifti.GiftiMetaData({'AnatomicalStructurePrimary': 'CortexLeft'})
+    img = nb.GiftiImage(meta=meta, darrays=darrays)
+    img.to_filename(path)
+    return str(path)
+
+
+@pytest.mark.parametrize('method', ['nonaggr', 'aggr', 'orthaggr'])
+def test_gifti_denoised_as_nifti(tmp_path, ica, method):
+    """Each vertex is denoised as the same time series in a NIfTI series is."""
+    gifti = _write_gifti(tmp_path / 'bold.func.gii', ica['data'])
+    bold, mask_file, mask = _nifti_of(ica['data'], tmp_path)
+    common = {'method': method, 'mixing': ica['mixing'], 'metrics': ica['metrics']}
+
+    gifti_out = _run_denoise(tmp_path / 'gifti', bold_file=gifti, **common)
+    nifti_out = _run_denoise(tmp_path / 'nifti', bold_file=bold, mask_file=mask_file, **common)
+
+    assert gifti_out.endswith('.func.gii')
+    denoised = nb.load(gifti_out)
+    assert len(denoised.darrays) == ica['data'].shape[0]
+    assert denoised.meta['AnatomicalStructurePrimary'] == 'CortexLeft'
+    assert {darray.intent for darray in denoised.darrays} == {
+        nb.nifti1.intent_codes['NIFTI_INTENT_TIME_SERIES'],
+    }
+    expected = nb.load(nifti_out).get_fdata()[mask].T
+    np.testing.assert_allclose(
+        np.vstack([darray.data for darray in denoised.darrays]),
+        expected,
+        rtol=1e-5,
+        atol=1e-4,
+    )
+    # The rejected components were removed
+    assert not np.allclose(denoised.darrays[0].data, ica['data'][0])
+
+
+def test_remove_and_add_volumes_gifti(tmp_path, monkeypatch):
+    """Volumes are cut and restored as data arrays, which keep their metadata."""
+    from fmripost_aroma.utils.gifti import series_image
+    from fmripost_aroma.workflows.aroma import _add_volumes, _remove_volumes
+
+    data = np.arange(N_VOLUMES * 7, dtype='f4').reshape(N_VOLUMES, 7)
+    gifti = _write_gifti(tmp_path / 'bold.func.gii', data)
+    monkeypatch.chdir(tmp_path)
+
+    cut_file = _remove_volumes(gifti, SKIP)
+    assert cut_file.endswith('.func.gii')
+    cut = nb.load(cut_file)
+    np.testing.assert_array_equal(np.vstack([d.data for d in cut.darrays]), data[SKIP:])
+    assert cut.darrays[0].meta['volume'] == str(SKIP)
+
+    denoised = tmp_path / 'denoised.func.gii'
+    series_image(cut, data[SKIP:] + 1).to_filename(denoised)
+    restored = nb.load(_add_volumes(gifti, str(denoised), SKIP))
+    restored_data = np.vstack([d.data for d in restored.darrays])
+    np.testing.assert_array_equal(restored_data[:SKIP], data[:SKIP])
+    np.testing.assert_array_equal(restored_data[SKIP:], data[SKIP:] + 1)
+    assert [d.meta['volume'] for d in restored.darrays] == [str(i) for i in range(N_VOLUMES)]
+
+    assert _remove_volumes(gifti, 0) == gifti
+
+
+def test_gifti_series_image_checks_length():
+    from fmripost_aroma.utils.gifti import _example, series_image
+
+    with pytest.raises(ValueError, match='do not fit'):
+        series_image(_example(n_volumes=2), np.zeros((2, 3)), first=1)
+
+
+def test_denoise_wf_for_surfaces(tmp_path):
+    """Each hemisphere is denoised and written on its own, without a mask or carpet plots."""
+    from nipype.pipeline import engine as pe
+
+    from fmripost_aroma.utils.docs import mock_config
+    from fmripost_aroma.workflows.aroma import init_denoise_wf
+
+    with mock_config():
+        config.execution.output_dir = tmp_path / 'out'
+        config.workflow.denoise_method = ['nonaggr', 'aggr']
+        workflow = init_denoise_wf(
+            bold_file='sub-01_task-rest_bold.nii.gz',
+            metadata={'RepetitionTime': TR},
+            entities={'space': 'fsaverage', 'den': '10k'},
+            kind='surface',
+            sidecar={'RepetitionTime': TR},
+            name='denoise_fsaverage_den_10k_wf',
+        )
+
+    inputnode = workflow.get_node('inputnode')
+    assert isinstance(workflow.get_node('rm_nonsteady'), pe.MapNode)
+    for method in ('nonaggr', 'aggr'):
+        denoise = workflow.get_node(f'denoise_{method}')
+        assert isinstance(denoise, pe.MapNode)
+        assert denoise.iterfield == ['bold_file']
+        connections = workflow._graph.get_edge_data(inputnode, denoise)['connect']
+        assert ('bold_mask', 'mask_file') not in connections
+        add = workflow.get_node(f'add_non_steady_state_{method}')
+        assert add.iterfield == ['bold_file', 'bold_cut_file']
+
+        sink = workflow.get_node(f'ds_denoised_{method}')
+        assert isinstance(sink, pe.MapNode)
+        assert sink.iterfield == ['in_file', 'hemi']
+        assert sink.inputs.hemi == ['L', 'R']
+        assert sink.inputs.meta_dict == {'RepetitionTime': TR}
+        assert (sink.inputs.space, sink.inputs.density) == ('fsaverage', '10k')
+
+    assert not [name for name in workflow.list_node_names() if 'carpet' in name]
+
+
+def test_denoise_wf_rejects_unknown_kind():
+    from fmripost_aroma.workflows.aroma import init_denoise_wf
+
+    with pytest.raises(ValueError, match='Unknown kind'):
+        init_denoise_wf('sub-01_task-rest_bold.nii.gz', {}, kind='mesh')
+
+
+def test_denoise_wf_merges_generated_cifti_metadata(tmp_path):
+    """A generated CIFTI file's description of its grayordinates joins the sidecar."""
+    from fmripost_aroma.utils.docs import mock_config
+    from fmripost_aroma.workflows.aroma import _merge_metadata, init_denoise_wf
+
+    with mock_config():
+        config.execution.output_dir = tmp_path / 'out'
+        config.workflow.denoise_method = ['nonaggr']
+        workflow = init_denoise_wf(
+            bold_file='sub-01_task-rest_bold.nii.gz',
+            metadata={'RepetitionTime': TR},
+            entities={'space': 'fsLR', 'den': '91k'},
+            kind='cifti',
+            sidecar={'RepetitionTime': TR, 'NonSteadyStateVolumes': 2},
+            metadata_file=True,
+            name='denoise_fsLR_den_91k_wf',
+        )
+
+    merge = workflow.get_node('merge_metadata')
+    sink = workflow.get_node('ds_denoised_nonaggr')
+    assert workflow._graph.get_edge_data(merge, sink)['connect'] == [('meta_dict', 'meta_dict')]
+    assert workflow._graph.get_edge_data(workflow.get_node('inputnode'), merge)['connect'] == [
+        ('metadata_file', 'metadata_file'),
+    ]
+
+    metadata_file = tmp_path / 'cifti.json'
+    metadata_file.write_text(json.dumps({'Density': '91k', 'RepetitionTime': 99}))
+    assert _merge_metadata(str(metadata_file), merge.inputs.sidecar) == {
+        'Density': '91k',
+        'RepetitionTime': TR,
+        'NonSteadyStateVolumes': 2,
+    }
+
+
+def test_denoised_gifti_name(tmp_path):
+    from fmripost_aroma.interfaces.bids import DerivativesDataSink
+
+    gifti = _write_gifti(tmp_path / 'denoised.func.gii', np.zeros((3, 5)))
+    result = DerivativesDataSink(
+        base_directory=str(tmp_path / 'out'),
+        source_file='sub-01/func/sub-01_task-rest_bold.nii.gz',
+        in_file=gifti,
+        compress=None,
+        datatype='func',
+        desc='nonaggrDenoised',
+        suffix='bold',
+        dismiss_entities=['space', 'res', 'cohort', 'den'],
+        hemi='L',
+        space='fsaverage',
+        den='10k',
+        meta_dict={'RepetitionTime': TR},
+    ).run()
+    out_file = Path(result.outputs.out_file)
+    assert out_file.name == (
+        'sub-01_task-rest_hemi-L_space-fsaverage_den-10k_desc-nonaggrDenoised_bold.func.gii'
+    )
+    sidecar = out_file.with_name(out_file.name.replace('.func.gii', '.json'))
+    assert json.loads(sidecar.read_text())['RepetitionTime'] == TR
+
+
+def test_collected_surface_provenance(tmp_path):
+    """A collected surface keeps the timing of fMRIPrep's sidecar of the left hemisphere."""
+    from fmripost.utils.collect import RunInputs
+    from fmripost.utils.planning import DummyScans, SpacePlan
+
+    from fmripost_aroma.workflows.base import denoised_provenance
+
+    bold = {
+        hemi: str(tmp_path / f'sub-01_task-rest_hemi-{hemi}_space-fsnative_bold.func.gii')
+        for hemi in ('L', 'R')
+    }
+    (tmp_path / 'sub-01_task-rest_hemi-L_space-fsnative_bold.json').write_text(
+        json.dumps({'RepetitionTime': TR, 'SliceTimingCorrected': True, 'StartTime': 0.9}),
+    )
+    space_plan = SpacePlan('fsnative', {}, 'collect', 'surface', bold=bold)
+    sidecar, sources = denoised_provenance(
+        space_plan,
+        bold_file=str(tmp_path / 'sub-01_task-rest_bold.nii.gz'),
+        metadata={'RepetitionTime': TR},
+        run_inputs=RunInputs(
+            bold_file=str(tmp_path / 'sub-01_task-rest_bold.nii.gz'),
+            entities={'subject': '01', 'task': 'rest'},
+        ),
+        generation=None,
+        dummy_scans=DummyScans(count=2, source='confounds'),
+    )
+    assert sidecar['StartTime'] == 0.9
+    assert sidecar['SliceTimingCorrected'] is True
+    assert sidecar['NonSteadyStateVolumes'] == 2
+    assert sources == [bold['L'], bold['R']]
+
+
+def test_generated_surface_provenance_needs_plan():
+    from fmripost.utils.collect import RunInputs
+    from fmripost.utils.planning import DummyScans, SpacePlan
+
+    from fmripost_aroma.workflows.base import denoised_provenance
+
+    with pytest.raises(ValueError, match='needs the run plan'):
+        denoised_provenance(
+            SpacePlan('fsnative', {}, 'generate', 'surface', depends_on=('T1w',)),
+            bold_file='sub-01_task-rest_bold.nii.gz',
+            metadata={},
+            run_inputs=RunInputs(
+                bold_file='sub-01_task-rest_bold.nii.gz',
+                entities={'subject': '01', 'task': 'rest'},
+            ),
+            generation=None,
+            dummy_scans=DummyScans(count=0, source='confounds'),
+        )
+
+
+@pytest.fixture
+def surface_plans(monkeypatch):
+    """Plan fsnative and CIFTI (fsLR, 91k) output spaces, with fake surface workflows.
+
+    The mock run has no surfaces, so ``plan_run`` adds the generated surface plans to
+    its plan: fsnative, an internal fsLR den-32k surface, and the CIFTI file made from
+    it and MNI152NLin6Asym. The surface and CIFTI workflows are stand-ins that record
+    their arguments.
+    """
+    from fmripost.utils import planning
+    from fmripost.utils.planning import RunPlan, SpacePlan
+    from fmripost.workflows import surfaces
+    from nipype.interfaces import utility as niu
+    from nipype.pipeline import engine as pe
+    from niworkflows.engine.workflows import LiterateWorkflow as Workflow
+
+    calls = {'surface': [], 'cifti': []}
+    plan_run = planning.plan_run
+
+    def _plan_run(run_inputs, spaces, **kwargs):
+        # The real planner sees the volumes only
+        volumes = [(space, spec) for space, spec in spaces if space != 'fsnative']
+        run_plan = plan_run(run_inputs, volumes, **{**kwargs, 'cifti_density': None})
+        spaces = list(run_plan.spaces)
+        [anat] = [space_plan for space_plan in spaces if space_plan.kind == 'anat']
+        mni6 = run_plan.processing
+        fsnative = SpacePlan('fsnative', {}, 'generate', 'surface', depends_on=(anat.key,))
+        fslr = SpacePlan(
+            'fsLR',
+            {'den': '32k'},
+            'generate',
+            'surface',
+            internal=True,
+            depends_on=(anat.key,),
+        )
+        cifti = SpacePlan(
+            'fsLR',
+            {'den': '91k'},
+            'generate',
+            'cifti',
+            depends_on=(fslr.key, mni6.key),
+            template_files={
+                'dparc': {'L': 'L.dlabel.nii', 'R': 'R.dlabel.nii'},
+                'dseg': 'dseg.nii.gz',
+            },
+        )
+        return RunPlan(
+            spaces=(*spaces, fsnative, fslr, cifti),
+            processing_key=run_plan.processing_key,
+        )
+
+    def _fake_wf(kind, fields):
+        def _init(**kwargs):
+            calls[kind].append(kwargs)
+            workflow = Workflow(name=f'fake_{kind}_{len(calls[kind])}_wf')
+            inputnode = pe.Node(
+                niu.IdentityInterface(fields=['bold_anat', 'bold_std']),
+                name='inputnode',
+            )
+            outputnode = pe.Node(niu.IdentityInterface(fields=fields), name='outputnode')
+            workflow.connect([(inputnode, outputnode, [('bold_anat', fields[0])])])
+            return workflow
+
+        return _init
+
+    monkeypatch.setattr(planning, 'plan_run', _plan_run)
+    monkeypatch.setattr(surfaces, 'init_bold_surface_wf', _fake_wf('surface', ['bold_gifti']))
+    monkeypatch.setattr(
+        surfaces,
+        'init_bold_cifti_wf',
+        _fake_wf('cifti', ['bold_cifti', 'cifti_metadata']),
+    )
+    return calls
+
+
+def test_single_run_wf_denoises_surfaces(tmp_path, monkeypatch, surface_plans):
+    """Generated surfaces and CIFTI files are denoised from their buffers.
+
+    The fsLR surface that only the CIFTI file needs is not denoised. A generated
+    surface has the timing of the anatomical series it is sampled from, and a generated
+    CIFTI file adds the description of its grayordinates.
+    """
+    from tests.test_workflows_confounds import build_single_run_wf
+
+    workflow, series, _ = build_single_run_wf(
+        tmp_path,
+        monkeypatch,
+        cifti_output='91k',
+        output_spaces=(('MNI152NLin6Asym', {'res': '2'}), ('T1w', {}), ('fsnative', {})),
+    )
+    assert len(surface_plans['surface']) == 1
+    assert len(surface_plans['cifti']) == 1
+    names = workflow.list_node_names()
+    assert not [name for name in names if name.startswith('denoise_fsLR_den_32k_wf')]
+
+    fsnative_wf = workflow.get_node('denoise_fsnative_wf')
+    connections = workflow._graph.get_edge_data(
+        workflow.get_node('buffer_fsnative'),
+        fsnative_wf,
+    )['connect']
+    assert connections == [('bold_gifti', 'inputnode.bold_file')]
+    sink = fsnative_wf.get_node('ds_denoised_nonaggr')
+    assert sink.inputs.hemi == ['L', 'R']
+    assert sink.inputs.space == 'fsnative'
+    assert sink.inputs.meta_dict['RepetitionTime'] == 2.0
+    assert sink.inputs.meta_dict['NonSteadyStateVolumes'] == 2
+    # Sampled from fMRIPrep's T1w series
+    assert set(series['t1w'].values()) <= set(fsnative_wf.get_node('source_uris').inputs.in1)
+    assert fsnative_wf.get_node('merge_metadata') is None
+    assert not [name for name in fsnative_wf.list_node_names() if 'carpet' in name]
+
+    cifti_wf = workflow.get_node('denoise_fsLR_den_91k_wf')
+    connections = workflow._graph.get_edge_data(
+        workflow.get_node('buffer_fsLR_den_91k'),
+        cifti_wf,
+    )['connect']
+    assert connections == [
+        ('bold_cifti', 'inputnode.bold_file'),
+        ('cifti_metadata', 'inputnode.metadata_file'),
+    ]
+    merge = cifti_wf.get_node('merge_metadata')
+    assert merge.inputs.sidecar['NonSteadyStateVolumes'] == 2
+    sources = cifti_wf.get_node('source_uris').inputs.in1
+    assert set(series['mni6'].values()) <= set(sources)
+    assert {'L.dlabel.nii', 'R.dlabel.nii', 'dseg.nii.gz'} <= set(sources)
+    assert cifti_wf.get_node('nonaggr_carpet_wf') is not None
+
+    desc = workflow.visit_desc()
+    assert 'fsnative' in desc
+    assert 'at every vertex for surfaces' in desc

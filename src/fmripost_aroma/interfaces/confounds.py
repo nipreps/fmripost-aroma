@@ -224,9 +224,12 @@ class _ICADenoiseInputSpec(BaseInterfaceInputSpec):
     bold_file = File(
         exists=True,
         mandatory=True,
-        desc='BOLD series to denoise: a NIfTI series, or a CIFTI dense time series',
+        desc=(
+            'BOLD series to denoise: a NIfTI series, a GIFTI time series of one '
+            'hemisphere, or a CIFTI dense time series'
+        ),
     )
-    mask_file = File(exists=True, desc='brain mask of a NIfTI series; unused for CIFTI')
+    mask_file = File(exists=True, desc='brain mask of a NIfTI series; unused otherwise')
     mixing = File(exists=True, mandatory=True, desc='mixing matrix file')
     metrics = File(exists=True, mandatory=True, desc='metrics file')
     skip_vols = traits.Int(
@@ -244,9 +247,9 @@ class _ICADenoiseOutputSpec(TraitedSpec):
 class ICADenoise(SimpleInterface):
     """Denoise data using ICA components.
 
-    A NIfTI series is denoised within its brain mask; a CIFTI dense time series at every
-    grayordinate. Either way, each voxel or grayordinate is regressed on the same
-    component time series.
+    A NIfTI series is denoised within its brain mask; a GIFTI time series at every
+    vertex, and a CIFTI dense time series at every grayordinate. Either way, each voxel,
+    vertex or grayordinate is regressed on the same component time series.
     """
 
     input_spec = _ICADenoiseInputSpec
@@ -257,6 +260,7 @@ class ICADenoise(SimpleInterface):
         from nilearn.masking import apply_mask, unmask
         from nipype.interfaces.base import isdefined
 
+        from fmripost_aroma.utils import gifti
         from fmripost_aroma.utils.cifti import is_cifti, series_image
 
         method = self.inputs.method
@@ -276,11 +280,14 @@ class ICADenoise(SimpleInterface):
             self._results['denoised_file'] = bold_file
             return runtime
 
-        # Time series (time x voxels or grayordinates)
+        # Time series (time x voxels, vertices or grayordinates)
         bold_img = nb.load(bold_file)
         cifti = is_cifti(bold_img)
+        surface = gifti.is_gifti(bold_img)
         if cifti:
             data = bold_img.get_fdata(dtype=np.float32)
+        elif surface:
+            data = gifti.series_data(bold_img)
         else:
             if not isdefined(self.inputs.mask_file):
                 raise ValueError('A NIfTI series needs a brain mask to be denoised.')
@@ -306,6 +313,9 @@ class ICADenoise(SimpleInterface):
         if cifti:
             out_file = os.path.abspath('denoised.dtseries.nii')
             series_image(bold_img, data_denoised).to_filename(out_file)
+        elif surface:
+            out_file = os.path.abspath('denoised.func.gii')
+            gifti.series_image(bold_img, data_denoised).to_filename(out_file)
         else:
             out_file = os.path.abspath('denoised.nii.gz')
             denoised_img = unmask(data_denoised, self.inputs.mask_file)
