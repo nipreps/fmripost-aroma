@@ -285,7 +285,8 @@ def init_single_run_wf(bold_file):
     from fmripost_aroma.workflows.aroma import init_denoise_wf, init_ica_aroma_wf
     from fmripost_aroma.workflows.outputs import init_func_fit_reports_wf
 
-    output_spaces = get_output_spaces(config.workflow.spaces)
+    output_spaces = get_output_spaces(config.workflow.spaces, allow_surfaces=True)
+    cifti_density = config.workflow.cifti_output or None
     omp_nthreads = config.nipype.omp_nthreads
 
     # Outputs of a multi-echo run describe the combined series, which has no echo
@@ -305,7 +306,7 @@ def init_single_run_wf(bold_file):
         processing_space=PROCESSING_SPACE,
         required_references=REQUIRED_REFERENCES,
         references=output_spaces,
-        cifti_density=config.workflow.cifti_output or None,
+        cifti_density=cifti_density,
         filters=config.execution.bids_filters,
     )
     log_run_inputs(run_inputs)
@@ -321,8 +322,9 @@ def init_single_run_wf(bold_file):
     if motion_wf is not None:
         absorb_desc(workflow, motion_wf)
 
-    # For every output space and the processing space (MNI152NLin6Asym:res-2), collect
-    # fMRIPrep's BOLD series, or generate it from the raw data
+    # For every output space (volumes, surfaces and the CIFTI file) and the processing
+    # space (MNI152NLin6Asym:res-2), collect fMRIPrep's BOLD series, or generate it from
+    # the raw data. Surfaces are sampled from the series in the anatomical reference.
     plan = plan_run(
         run_inputs,
         output_spaces,
@@ -331,6 +333,7 @@ def init_single_run_wf(bold_file):
         has_raw_bold=bool(config.execution.derivatives),
         multi_echo=multi_echo,
         force_resample='resample' in (config.workflow.force or ()),
+        cifti_density=cifti_density,
     )
 
     # Run ICA-AROMA
@@ -384,9 +387,10 @@ def init_single_run_wf(bold_file):
 
     # Denoise the BOLD series of every output space with ICA-AROMA's mixing matrix and
     # classifications, after its final resampling (denoising and resampling don't commute)
-    # With an empty --output-spaces, nothing is denoised
+    # With an empty --output-spaces and no --cifti-output, nothing is denoised
     if config.workflow.denoise_method and plan.outputs:
         for space_plan in plan.outputs:
+            kind = _series_kind(space_plan)
             sidecar, sources = denoised_provenance(
                 space_plan,
                 bold_file=bold_file,
@@ -394,14 +398,20 @@ def init_single_run_wf(bold_file):
                 run_inputs=run_inputs,
                 generation=generation,
                 dummy_scans=dummy_scans,
+                run_plan=plan,
             )
+            # A generated CIFTI file describes its grayordinates in a JSON file
+            metadata_file = kind == 'cifti' and space_plan.action == 'generate'
             denoise_wf = init_denoise_wf(
                 bold_file=name_source,
                 metadata=bold_metadata,
                 entities=space_plan.entities,
-                # The carpet-plot parcellation is warped into MNI152NLin6Asym
-                carpetplots=space_plan.key == plan.processing.key,
+                # The carpet-plot parcellation is warped into MNI152NLin6Asym, and a
+                # CIFTI file is plotted by grayordinate structure
+                carpetplots=kind == 'cifti' or space_plan.key == plan.processing.key,
+                kind=kind,
                 sidecar=sidecar,
+                metadata_file=metadata_file,
                 sources=sources,
                 name=f'denoise_{space_slug(space_plan)}_wf',
             )
@@ -415,10 +425,7 @@ def init_single_run_wf(bold_file):
             )
 
             workflow.connect([
-                (buffers[space_plan.key], denoise_wf, [
-                    ('bold', 'inputnode.bold_file'),
-                    ('bold_mask', 'inputnode.bold_mask'),
-                ]),
+                (buffers[space_plan.key], denoise_wf, _BUFFER_INPUTS[kind]),
                 (ica_aroma_wf, denoise_wf, [
                     ('outputnode.mixing', 'inputnode.mixing'),
                     ('outputnode.aroma_features', 'inputnode.classifications'),
@@ -426,64 +433,48 @@ def init_single_run_wf(bold_file):
                     ('outputnode.metrics_file', 'inputnode.metrics_file'),
                 ]),
             ])  # fmt:skip
+            if metadata_file:
+                workflow.connect([
+                    (buffers[space_plan.key], denoise_wf, [
+                        ('cifti_metadata', 'inputnode.metadata_file'),
+                    ]),
+                ])  # fmt:skip
 
         spaces_desc = ', '.join(space_plan.key for space_plan in plan.outputs)
         workflow.__desc__ += (
             'The BOLD series of every output space '
             f'({spaces_desc}) was denoised with the same ICA-AROMA mixing matrix and '
-            'classifications, after its final resampling.\n'
-        )
-
-    # fMRIPrep's CIFTI dense time series is denoised as it was collected: it cannot be
-    # generated without surfaces
-    cifti_density = config.workflow.cifti_output
-    if config.workflow.denoise_method and cifti_density:
-        if not run_inputs.cifti:
-            raise ValueError(
-                f'fMRIPrep wrote no CIFTI dense time series at {cifti_density} '
-                f'grayordinates for {Path(bold_file).name}. fMRIPost-AROMA cannot '
-                'generate CIFTI outputs: run fMRIPrep with '
-                f'--cifti-output {cifti_density}, or drop --cifti-output.'
-            )
-
-        sidecar, sources = cifti_provenance(
-            run_inputs.cifti,
-            metadata=bold_metadata,
-            dummy_scans=dummy_scans,
-        )
-        denoise_cifti_wf = init_denoise_wf(
-            bold_file=name_source,
-            metadata=bold_metadata,
-            entities={'space': 'fsLR', 'density': cifti_density},
-            cifti=True,
-            sidecar=sidecar,
-            sources=sources,
-            name=f'denoise_fsLR_den_{cifti_density}_wf',
-        )
-        denoise_cifti_wf.inputs.inputnode.bold_file = run_inputs.cifti
-        denoise_cifti_wf.inputs.inputnode.skip_vols = skip_vols
-        _connect_confounds(
-            workflow,
-            motion_wf,
-            run_inputs,
-            denoise_cifti_wf,
-            'inputnode.confounds_file',
-        )
-        workflow.connect([
-            (ica_aroma_wf, denoise_cifti_wf, [
-                ('outputnode.mixing', 'inputnode.mixing'),
-                ('outputnode.aroma_features', 'inputnode.classifications'),
-                ('outputnode.mixing_file', 'inputnode.mixing_file'),
-                ('outputnode.metrics_file', 'inputnode.metrics_file'),
-            ]),
-        ])  # fmt:skip
-        workflow.__desc__ += (
-            f"*fMRIPrep*'s CIFTI dense time series ({cifti_density} grayordinates) was "
-            'denoised with the same mixing matrix and classifications, at every '
-            'grayordinate.\n'
+            'classifications, after its final resampling: within the brain mask for '
+            'volumes, at every vertex for surfaces (each hemisphere on its own), and at '
+            'every grayordinate for the CIFTI dense time series.\n'
         )
 
     return clean_datasinks(workflow, source_file=name_source)
+
+
+#: How a denoising workflow takes the series of each kind of buffer
+_BUFFER_INPUTS = {
+    'volume': [('bold', 'inputnode.bold_file'), ('bold_mask', 'inputnode.bold_mask')],
+    'surface': [('bold_gifti', 'inputnode.bold_file')],
+    'cifti': [('bold_cifti', 'inputnode.bold_file')],
+}
+
+
+def _series_kind(space_plan):
+    """Return the kind of a space's BOLD series: ``'volume'``, ``'surface'`` or ``'cifti'``.
+
+    Examples
+    --------
+    >>> from fmripost.utils.planning import SpacePlan
+    >>> _series_kind(SpacePlan('fsnative', {}, 'collect', 'surface'))
+    'surface'
+    >>> _series_kind(SpacePlan('fsLR', {'den': '91k'}, 'collect', 'cifti'))
+    'cifti'
+    >>> _series_kind(SpacePlan('T1w', {}, 'collect', 'anat'))
+    'volume'
+
+    """
+    return space_plan.kind if space_plan.kind in ('surface', 'cifti') else 'volume'
 
 
 def _init_motion_confounds(*, bold_file, run_inputs, fmriprep_dirs, has_raw_bold):
@@ -599,12 +590,17 @@ def denoised_provenance(
     run_inputs,
     generation,
     dummy_scans,
+    run_plan=None,
 ):
     """Return the sidecar and the source files of the denoised series of one space.
 
-    A collected series keeps the timing fMRIPrep recorded in its sidecar. A generated
-    series gets timing from the raw metadata and the replayed slice-timing decision,
-    and records where that decision and the Jacobian decision came from.
+    A collected series keeps the timing fMRIPrep recorded in its sidecar; a collected
+    CIFTI file also keeps its description of the grayordinates (see
+    :func:`cifti_provenance`). A generated volume gets timing from the raw metadata and
+    the replayed slice-timing decision, and records where that decision and the Jacobian
+    decision came from. A generated surface or CIFTI file has the timing of the volume
+    it was sampled from (the anatomical reference's, or MNI152NLin6Asym's), so it needs
+    ``run_plan``.
 
     Returns
     -------
@@ -623,8 +619,37 @@ def denoised_provenance(
         timing_metadata,
     )
 
+    sources = space_sources(
+        space_plan,
+        bold_file=bold_file,
+        run_inputs=run_inputs,
+        run_plan=run_plan,
+    )
+    kind = _series_kind(space_plan)
+    if kind == 'cifti' and space_plan.action == 'collect':
+        return cifti_provenance(space_plan.bold, metadata=metadata, dummy_scans=dummy_scans)
+
+    if kind != 'volume' and space_plan.action == 'generate':
+        if run_plan is None:
+            raise ValueError(f'The provenance of {space_plan.key} needs the run plan.')
+
+        # A CIFTI file depends on an fsLR surface and on the MNI152NLin6Asym series
+        plans = {plan.key: plan for plan in run_plan.spaces}
+        sidecar, _ = denoised_provenance(
+            plans[space_plan.depends_on[-1]],
+            bold_file=bold_file,
+            metadata=metadata,
+            run_inputs=run_inputs,
+            generation=generation,
+            dummy_scans=dummy_scans,
+            run_plan=run_plan,
+        )
+        return sidecar, sources
+
     if space_plan.action == 'collect':
-        sidecar_file = _sidecar_path(space_plan.bold)
+        # fMRIPrep writes one sidecar per hemisphere, with the same timing
+        series = space_plan.bold['L'] if kind == 'surface' else space_plan.bold
+        sidecar_file = _sidecar_path(series)
         fmriprep_sidecar = None
         if sidecar_file.is_file():
             fmriprep_sidecar = records.load_sidecars([sidecar_file])[str(sidecar_file)]
@@ -634,7 +659,7 @@ def denoised_provenance(
             dummy_scans=dummy_scans.count,
             dummy_scans_source=dummy_scans.source,
         )
-        return sidecar, space_sources(space_plan, bold_file=bold_file, run_inputs=run_inputs)
+        return sidecar, sources
 
     stc = generation.stc
     timing = timing_metadata(
@@ -650,7 +675,7 @@ def denoised_provenance(
         jacobian=generation.jacobian if run_inputs.fmap_id else None,
         jacobian_source=generation.jacobian_source if run_inputs.fmap_id else None,
     )
-    return sidecar, space_sources(space_plan, bold_file=bold_file, run_inputs=run_inputs)
+    return sidecar, sources
 
 
 def cifti_provenance(cifti_file, *, metadata, dummy_scans):
@@ -696,7 +721,7 @@ def cifti_provenance(cifti_file, *, metadata, dummy_scans):
 
 
 def _sidecar_path(image):
-    """Return the JSON sidecar path of a NIfTI image.
+    """Return the JSON sidecar path of a NIfTI or GIFTI image.
 
     Examples
     --------
@@ -704,10 +729,12 @@ def _sidecar_path(image):
     '/data/sub-01_bold.json'
     >>> str(_sidecar_path('/data/sub-01_bold.nii'))
     '/data/sub-01_bold.json'
+    >>> str(_sidecar_path('/data/sub-01_hemi-L_space-fsnative_bold.func.gii'))
+    '/data/sub-01_hemi-L_space-fsnative_bold.json'
 
     """
     path = Path(image)
-    stem = path.name.removesuffix('.gz').removesuffix('.nii')
+    stem = path.name.split('.', 1)[0]
     return path.with_name(f'{stem}.json')
 
 

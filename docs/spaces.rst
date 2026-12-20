@@ -136,19 +136,32 @@ that do not generate *standardized* coordinate spaces:
 
 Modifiers are not allowed when providing nonstandard spaces.
 
-Surface spaces (e.g., ``fsnative`` or ``fsaverage``) are not supported:
-*fMRIPost-AROMA* does not sample BOLD data onto surfaces.
-See :ref:`cifti_outputs` for grayordinates.
+Surface spaces
+""""""""""""""
+``--output-spaces`` also accepts surface spaces: ``fsnative`` (the individual's
+FreeSurfer surfaces), and surface templates with a density, such as
+``fsaverage:den-10k`` (or ``fsaverage5``) and ``fsLR:den-32k``.
+*fMRIPrep*'s GIFTI time series is collected if it wrote one in that space;
+otherwise the series in the anatomical reference (collected or generated) is sampled
+onto the surfaces *fMRIPrep* reconstructed, as *fMRIPrep* samples it, with
+*Connectome Workbench*.
+No registration is run: template surfaces are reached through *fMRIPrep*'s registration
+spheres and *TemplateFlow*'s.
+*fMRIPrep*'s good-voxels mask is used if it wrote one.
+Each hemisphere's series is denoised with the same mixing matrix and classifications
+as every other output space, at every vertex.
 
 .. _cifti_outputs:
 
 CIFTI outputs
 """""""""""""
 With ``--cifti-output`` (``91k``, the default, or ``170k``), *fMRIPost-AROMA* also
-denoises *fMRIPrep*'s CIFTI dense time series of each run
+denoises a CIFTI dense time series of each run
 (``space-fsLR_den-<density>_bold.dtseries.nii``), with the same mixing matrix and
-classifications as every volumetric output space, at every grayordinate.
-Generating grayordinates requires surfaces, so *fMRIPost-AROMA* cannot do it:
-*fMRIPrep* must have been run with the same ``--cifti-output``, and a run without
-the dense time series is an error.
-The CIFTI option does not add any volumetric space.
+classifications as every other output space, at every grayordinate.
+*fMRIPrep*'s dense time series is collected if it wrote one at that density.
+Otherwise it is generated as *fMRIPrep* generates it: the cortex is sampled on the
+fsLR surfaces (as above), and the subcortical structures are taken from the
+MNI152NLin6Asym series.
+Those intermediate surfaces and volumes are computed for the CIFTI file only, and are
+not denoised or written unless they are output spaces themselves.

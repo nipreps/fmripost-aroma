@@ -531,15 +531,17 @@ def init_denoise_wf(
     *,
     entities=None,
     carpetplots=True,
-    cifti=False,
+    kind='volume',
     sidecar=None,
+    metadata_file=False,
     sources=None,
     name=None,
 ):
     """Build a workflow that denoises a BOLD series using AROMA confounds.
 
-    It denoises the series of one output space, or a CIFTI dense time series, with the
-    mixing matrix and classifications ICA-AROMA estimated in MNI152NLin6Asym.
+    It denoises the series of one output space (a volume, a pair of GIFTI time series,
+    or a CIFTI dense time series) with the mixing matrix and classifications ICA-AROMA
+    estimated in MNI152NLin6Asym.
 
     Parameters
     ----------
@@ -548,19 +550,25 @@ def init_denoise_wf(
     metadata
         Metadata of the BOLD series.
     entities
-        BIDS entities of the space (``space``, ``cohort``, ``res``, or ``space`` and
-        ``density`` for CIFTI) for the outputs.
+        BIDS entities of the space (``space``, ``cohort``, ``res`` or ``den``) for the
+        outputs.
     carpetplots
         Whether to plot carpet plots. The carpet-plot parcellation is warped into
         MNI152NLin6Asym, so for volumes this is only valid for series in that space.
-        A CIFTI series is plotted by grayordinate structure.
-    cifti
-        Whether the series is a CIFTI dense time series, denoised at every
-        grayordinate (``bold_mask`` is unused).
+        A CIFTI series is plotted by grayordinate structure, and surfaces are never
+        plotted.
+    kind
+        ``'volume'``: a NIfTI series, denoised within ``bold_mask``. ``'surface'``: the
+        GIFTI time series of the left and right hemispheres (a list, in that order),
+        each denoised at every vertex. ``'cifti'``: a CIFTI dense time series, denoised
+        at every grayordinate. ``bold_mask`` is unused for the last two.
     sidecar
         Metadata of the denoised series (see
         :func:`~fmripost_aroma.workflows.base.denoised_provenance`), without
         ``Sources``.
+    metadata_file
+        Whether ``inputnode.metadata_file``, a JSON file, holds metadata to add to
+        ``sidecar``: that of a CIFTI file generated during the run.
     sources
         Paths of the files the series was computed from. ICA-AROMA's mixing matrix
         and classifications (``mixing_file`` and ``metrics_file``) are added, and all
@@ -575,7 +583,13 @@ def init_denoise_wf(
     from fmripost_aroma.interfaces.confounds import ICADenoise
     from fmripost_aroma.workflows.confounds import init_carpetplot_wf
 
+    if kind not in ('volume', 'surface', 'cifti'):
+        raise ValueError(f'Unknown kind of BOLD series: {kind!r}')
+
     entities = dict(entities or {})
+    cifti = kind == 'cifti'
+    surface = kind == 'surface'
+    carpetplots = carpetplots and not surface
     workflow = Workflow(name=name or _get_wf_name(bold_file, 'denoise'))
 
     inputnode = pe.Node(
@@ -588,6 +602,7 @@ def init_denoise_wf(
                 'classifications',
                 'mixing_file',
                 'metrics_file',
+                'metadata_file',
                 'skip_vols',
             ],
         ),
@@ -612,9 +627,28 @@ def init_denoise_wf(
         ]),
     ])  # fmt:skip
 
-    rm_non_steady_state = pe.Node(
+    # The metadata of a generated CIFTI file (its grayordinates) joins the sidecar
+    meta = None
+    if metadata_file:
+        meta = pe.Node(
+            niu.Function(function=_merge_metadata, output_names=['meta_dict']),
+            name='merge_metadata',
+            run_without_submitting=True,
+        )
+        meta.inputs.sidecar = dict(sidecar or {})
+        workflow.connect([(inputnode, meta, [('metadata_file', 'metadata_file')])])
+
+    # Each hemisphere of a surface space is denoised on its own
+    def node(interface, name, iterfield, **kwargs):
+        if surface:
+            return pe.MapNode(interface, iterfield=iterfield, name=name, **kwargs)
+
+        return pe.Node(interface, name=name, **kwargs)
+
+    rm_non_steady_state = node(
         niu.Function(function=_remove_volumes, output_names=['bold_cut']),
-        name='rm_nonsteady',
+        'rm_nonsteady',
+        ['bold_file'],
     )
     workflow.connect([
         (inputnode, rm_non_steady_state, [
@@ -646,9 +680,10 @@ def init_denoise_wf(
             ])  # fmt:skip
 
     for denoise_method in config.workflow.denoise_method:
-        denoise = pe.Node(
+        denoise = node(
             ICADenoise(method=denoise_method),
-            name=f'denoise_{denoise_method}',
+            f'denoise_{denoise_method}',
+            ['bold_file'],
         )
         workflow.connect([
             (inputnode, denoise, [
@@ -658,12 +693,13 @@ def init_denoise_wf(
             ]),
             (rm_non_steady_state, denoise, [('bold_cut', 'bold_file')]),
         ])  # fmt:skip
-        if not cifti:
+        if kind == 'volume':
             workflow.connect([(inputnode, denoise, [('bold_mask', 'mask_file')])])
 
-        add_non_steady_state = pe.Node(
+        add_non_steady_state = node(
             niu.Function(function=_add_volumes, output_names=['bold_add']),
-            name=f'add_non_steady_state_{denoise_method}',
+            f'add_non_steady_state_{denoise_method}',
+            ['bold_file', 'bold_cut_file'],
         )
         workflow.connect([
             (inputnode, add_non_steady_state, [
@@ -673,24 +709,31 @@ def init_denoise_wf(
             (denoise, add_non_steady_state, [('denoised_file', 'bold_cut_file')]),
         ])  # fmt:skip
 
-        ds_denoised = pe.Node(
+        # One file, and one sidecar, per hemisphere, as fMRIPrep writes them
+        ds_denoised = node(
             DerivativesDataSink(
                 base_directory=config.execution.output_dir,
                 source_file=bold_file,
-                # A dense time series keeps its .dtseries.nii extension
-                compress=None if cifti else True,
+                # GIFTI and CIFTI files keep their .func.gii and .dtseries.nii extensions
+                compress=True if kind == 'volume' else None,
                 datatype='func',
                 desc=f'{denoise_method}Denoised',
                 suffix='bold',
                 # The source file may be a preprocessed series in another space
-                dismiss_entities=['space', 'res', 'cohort'],
+                dismiss_entities=['space', 'res', 'cohort', 'den'],
                 **entities,
             ),
-            name=f'ds_denoised_{denoise_method}',
+            f'ds_denoised_{denoise_method}',
+            ['in_file', 'hemi'],
             run_without_submitting=True,
             mem_gb=config.DEFAULT_MEMORY_MIN_GB,
         )
-        if sidecar:
+        if surface:
+            ds_denoised.inputs.hemi = ['L', 'R']
+
+        if meta is not None:
+            workflow.connect([(meta, ds_denoised, [('meta_dict', 'meta_dict')])])
+        elif sidecar:
             ds_denoised.inputs.meta_dict = dict(sidecar)
 
         workflow.connect([
@@ -723,6 +766,14 @@ def init_denoise_wf(
     return workflow
 
 
+def _merge_metadata(metadata_file, sidecar):
+    """Add the metadata in ``metadata_file`` to ``sidecar``, which takes precedence."""
+    import json
+    from pathlib import Path
+
+    return {**json.loads(Path(metadata_file).read_text()), **sidecar}
+
+
 def _getbtthresh(medianval):
     return 0.75 * medianval
 
@@ -732,12 +783,13 @@ def _getusans_func(image, thresh):
 
 
 def _remove_volumes(bold_file, skip_vols):
-    """Remove skip_vols from bold_file (a NIfTI series or a CIFTI dense time series)."""
+    """Remove skip_vols from bold_file (a NIfTI, GIFTI or CIFTI time series)."""
     import os
 
     import nibabel as nb
     from nipype.utils.filemanip import fname_presuffix
 
+    from fmripost_aroma.utils import gifti
     from fmripost_aroma.utils.cifti import is_cifti, series_image
 
     if skip_vols == 0:
@@ -745,6 +797,11 @@ def _remove_volumes(bold_file, skip_vols):
 
     out = fname_presuffix(bold_file, prefix='cut_', newpath=os.getcwd())
     bold_img = nb.load(bold_file)
+    if gifti.is_gifti(bold_img):
+        data = gifti.series_data(bold_img)[skip_vols:]
+        gifti.series_image(bold_img, data, first=skip_vols).to_filename(out)
+        return out
+
     if is_cifti(bold_img):
         # Time comes first in a dense time series
         series_image(bold_img, bold_img.dataobj[skip_vols:], first=skip_vols).to_filename(out)
@@ -757,13 +814,14 @@ def _remove_volumes(bold_file, skip_vols):
 
 
 def _add_volumes(bold_file, bold_cut_file, skip_vols):
-    """Prepend skip_vols from bold_file onto bold_cut_file (NIfTI or CIFTI)."""
+    """Prepend skip_vols from bold_file onto bold_cut_file (NIfTI, GIFTI or CIFTI)."""
     import os
 
     import nibabel as nb
     import numpy as np
     from nipype.utils.filemanip import fname_presuffix
 
+    from fmripost_aroma.utils import gifti
     from fmripost_aroma.utils.cifti import is_cifti, series_image
 
     if skip_vols == 0:
@@ -773,6 +831,14 @@ def _add_volumes(bold_file, bold_cut_file, skip_vols):
     bold_cut_img = nb.load(bold_cut_file)
 
     out = fname_presuffix(bold_cut_file, prefix='addnonsteady_', newpath=os.getcwd())
+    if gifti.is_gifti(bold_img):
+        bold_data = np.concatenate(
+            (gifti.series_data(bold_img)[:skip_vols], gifti.series_data(bold_cut_img)),
+            axis=0,
+        )
+        gifti.series_image(bold_img, bold_data).to_filename(out)
+        return out
+
     if is_cifti(bold_img):
         bold_data = np.concatenate((bold_img.dataobj[:skip_vols], bold_cut_img.dataobj), axis=0)
         series_image(bold_img, bold_data).to_filename(out)

@@ -20,7 +20,9 @@ classifiers = [
 dependencies = [
   "click",
   "codecarbon >= 2",
-  "fmripost >= 0.3.0",
+  # TEMPORARY: fmripost's main branch, for its surface and CIFTI outputs, until its
+  # next release
+  "fmripost @ git+https://github.com/nipreps/fmripost.git@8b215b01e12adc3488d1be9122c4e86010841c0e",
   "matplotlib >= 3.10",
   "migas >= 0.4.0",
   "msgspec >= 0.19",
@@ -70,6 +72,10 @@ test = [
   "pytest-cov >= 7.1",
   "pytest-env >= 1.9",
 ]
+
+[tool.hatch.metadata]
+# For the git dependency on fmripost
+allow-direct-references = true
 
 [tool.hatch.version]
 source = "vcs"

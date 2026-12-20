@@ -450,9 +450,13 @@ def _build_parser(**kwargs):
             'TemplateFlow template; without ``res``, the template is sampled at the '
             'resolution of the BOLD series. The nonstandard spaces ``T1w``/``anat`` (the '
             'anatomical reference) and ``func``/``run``/``boldref`` (the BOLD reference) '
-            "are also supported. Each space is collected from fMRIPrep's outputs, or "
-            'generated from the raw BOLD series (see "Options for resampling the raw BOLD '
-            'series"). '
+            'are also supported, as are surface spaces: ``fsnative``, and surface '
+            'templates with a density (e.g., ``fsaverage:den-10k``, ``fsLR:den-32k``). '
+            'Each space is collected from '
+            'fMRIPrep\'s outputs, or generated from the raw BOLD series (see "Options for '
+            'resampling the raw BOLD series"). A generated surface space is sampled from '
+            'the series in the anatomical reference, with the surfaces fMRIPrep '
+            'reconstructed. '
             'The default is ``MNI152NLin6Asym:res-2``, the space ICA-AROMA runs in. '
             'Without any value, no denoised series are written. '
             'For details, see https://fmriprep.readthedocs.io/en/'
@@ -467,9 +471,10 @@ def _build_parser(**kwargs):
         choices=('91k', '170k'),
         type=str,
         help=(
-            "Also denoise fMRIPrep's CIFTI dense time series (``space-fsLR``) at this "
-            'number of grayordinates (default: 91k). fMRIPost-AROMA cannot generate them: '
-            'fMRIPrep must have been run with the same ``--cifti-output``.'
+            'Also denoise a CIFTI dense time series (``space-fsLR``) at this number of '
+            "grayordinates (default: 91k). fMRIPrep's is collected if it wrote one; "
+            'otherwise it is generated from the fsLR surfaces and the MNI152NLin6Asym '
+            'series, as fMRIPrep generates it.'
         ),
     )
     g_conf.add_argument(
