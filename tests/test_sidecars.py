@@ -443,8 +443,10 @@ def test_carpetplot_resamples_parcellation_with_nipost():
     resample_parc = workflow.get_node('resample_parc')
     assert isinstance(resample_parc.interface, NiPostResampleImage)
     assert resample_parc.inputs.order == 0
-    assert Path(resample_parc.inputs.in_file).name == (
-        'tpl-MNI152NLin2009cAsym_res-01_desc-carpet_dseg.nii.gz'
+    # TemplateFlow 26 renamed res-01 to res-1
+    assert Path(resample_parc.inputs.in_file).name in (
+        'tpl-MNI152NLin2009cAsym_res-01_desc-carpet_dseg.nii.gz',
+        'tpl-MNI152NLin2009cAsym_res-1_desc-carpet_dseg.nii.gz',
     )
     assert [Path(xfm).name for xfm in resample_parc.inputs.transforms] == [
         'tpl-MNI152NLin6Asym_from-MNI152NLin2009cAsym_mode-image_xfm.h5',
