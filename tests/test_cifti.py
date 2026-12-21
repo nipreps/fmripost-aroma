@@ -158,6 +158,52 @@ def test_denoise_checks_inputs(tmp_path, ica):
         _run_denoise(tmp_path / 'short', bold_file=short, **common)
 
 
+def test_add_volumes_masks_nifti(tmp_path, ica, monkeypatch):
+    """The restored volumes are masked like the denoised ones, and are not changed inside."""
+    from fmripost_aroma.workflows.aroma import _add_volumes, _remove_volumes
+
+    monkeypatch.chdir(tmp_path)
+    bold, mask_file, mask = _nifti_of(ica['data'], tmp_path)
+    # Signal outside of the mask, as in a resampled series
+    bold_img = nb.load(bold)
+    data = bold_img.get_fdata(dtype='float32') + 100
+    full_file = tmp_path / 'full.nii.gz'
+    nb.Nifti1Image(data, bold_img.affine).to_filename(full_file)
+    assert not mask.all()
+
+    cut_file = _remove_volumes(str(full_file), SKIP)
+    restored = nb.load(_add_volumes(str(full_file), cut_file, SKIP, mask_file)).get_fdata()
+    assert restored.shape == data.shape
+    np.testing.assert_array_equal(restored[~mask], 0)
+    np.testing.assert_array_equal(restored[mask], data[mask])
+
+    # Without a mask, the series is only put back together
+    restored = nb.load(_add_volumes(str(full_file), cut_file, SKIP)).get_fdata()
+    np.testing.assert_array_equal(restored, data)
+
+
+@pytest.mark.parametrize('kind', ['volume', 'surface', 'cifti'])
+def test_denoise_wf_masks_restored_volumes(kind):
+    """The brain mask reaches the step that restores volumes, for volumes only."""
+    from fmripost_aroma import config
+    from fmripost_aroma.utils.docs import mock_config
+    from fmripost_aroma.workflows.aroma import init_denoise_wf
+
+    with mock_config():
+        config.workflow.denoise_method = ['nonaggr']
+        workflow = init_denoise_wf(
+            bold_file='sub-01_task-rest_bold.nii.gz',
+            metadata={'RepetitionTime': 2.0},
+            carpetplots=False,
+            kind=kind,
+        )
+
+    inputnode = workflow.get_node('inputnode')
+    add = workflow.get_node('add_non_steady_state_nonaggr')
+    connections = workflow._graph.get_edge_data(inputnode, add)['connect']
+    assert (('bold_mask', 'mask_file') in connections) == (kind == 'volume')
+
+
 def test_remove_and_add_volumes(tmp_path, monkeypatch):
     """Volumes are cut and restored along the time axis, which comes first in CIFTI."""
     from fmripost_aroma.workflows.aroma import _add_volumes, _remove_volumes

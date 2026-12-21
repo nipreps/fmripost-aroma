@@ -708,6 +708,8 @@ def init_denoise_wf(
             ]),
             (denoise, add_non_steady_state, [('denoised_file', 'bold_cut_file')]),
         ])  # fmt:skip
+        if kind == 'volume':
+            workflow.connect([(inputnode, add_non_steady_state, [('bold_mask', 'mask_file')])])
 
         # One file, and one sidecar, per hemisphere, as fMRIPrep writes them
         ds_denoised = node(
@@ -813,8 +815,12 @@ def _remove_volumes(bold_file, skip_vols):
     return out
 
 
-def _add_volumes(bold_file, bold_cut_file, skip_vols):
-    """Prepend skip_vols from bold_file onto bold_cut_file (NIfTI, GIFTI or CIFTI)."""
+def _add_volumes(bold_file, bold_cut_file, skip_vols, mask_file=None):
+    """Prepend skip_vols from bold_file onto bold_cut_file (NIfTI, GIFTI or CIFTI).
+
+    A NIfTI series is masked with ``mask_file``, if given: it is denoised within its
+    brain mask, but the volumes from ``bold_file`` are not masked.
+    """
     import os
 
     import nibabel as nb
@@ -845,6 +851,9 @@ def _add_volumes(bold_file, bold_cut_file, skip_vols):
         return out
 
     bold_data = np.concatenate((bold_img.dataobj[..., :skip_vols], bold_cut_img.dataobj), axis=3)
+    if mask_file is not None:
+        bold_data[~np.asanyarray(nb.load(mask_file).dataobj).astype(bool)] = 0
+
     bold_img.__class__(bold_data, bold_img.affine, bold_img.header).to_filename(out)
     return out
 
