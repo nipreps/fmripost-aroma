@@ -46,7 +46,7 @@ dependencies = [
   # sentry-sdk 3.0 removed configure_scope, which cli/run.py uses
   "sentry-sdk >= 2.0, < 3",
   "smriprep >= 0.21.0",
-  "templateflow >= 25.0, < 27",  # 27 drops file names that niworkflows still uses
+  "templateflow >= 25.0",
   "toml >= 0.10",
 ]
 dynamic = ["version"]
