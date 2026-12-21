@@ -3,6 +3,7 @@
 import json
 from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -570,3 +571,47 @@ def test_boilerplate_describes_stc(touched, stc, expected):
         stc_skip_vols=2 if stc.apply else None,
     )
     assert expected in workflow.__desc__
+
+
+@pytest.mark.parametrize('combined', [True, False])
+def test_provenance_of_multi_echo_boldref_series(tmp_path, combined):
+    """A series made from fMRIPrep's in the BOLD reference keeps the timing it recorded.
+
+    Nothing is generated from the raw data then, so there is no ``generation``.
+    """
+    names = ['desc-preproc'] if combined else ['echo-1_desc-preproc', 'echo-2_desc-preproc']
+    series = [str(tmp_path / f'sub-01_task-rest_{name}_bold.nii.gz') for name in names]
+    Path(series[0].replace('.nii.gz', '.json')).write_text(
+        json.dumps({'RepetitionTime': 2.0, 'SliceTimingCorrected': True, 'StartTime': 0.75}),
+    )
+    kwargs = {} if combined else {'echoes': tuple(series), 'echo_weights': 'weights.nii.gz'}
+    run_inputs = _run_inputs(tmp_path, **kwargs)
+    volume = SpacePlan(
+        space='T1w',
+        spec={},
+        action='generate',
+        kind='anat',
+        source='boldref',
+        boldref_bold=series[0] if combined else None,
+    )
+    surface = SpacePlan('fsnative', {}, 'generate', 'surface', depends_on=('T1w',))
+
+    for space_plan in (volume, surface):
+        sidecar, sources = denoised_provenance(
+            space_plan,
+            bold_file=run_inputs.bold_file,
+            metadata=METADATA,
+            run_inputs=run_inputs,
+            generation=None,
+            dummy_scans=DUMMY,
+            run_plan=SimpleNamespace(spaces=(volume, surface)),
+        )
+        assert sidecar == {
+            'RepetitionTime': 2.0,
+            'SliceTimingCorrected': True,
+            'StartTime': 0.75,
+            'NonSteadyStateVolumes': 3,
+            'NonSteadyStateVolumesSource': 'detected',
+        }
+        assert set(series) <= set(sources)
+        assert run_inputs.bold_file not in sources
