@@ -402,12 +402,14 @@ def _build_parser(**kwargs):
         action='store',
         nargs='+',
         default=[],
-        choices=['slicetiming', 'fmap-jacobian'],
+        choices=['slicetiming', 'fmap-jacobian', 'goodvoxels'],
         help=(
-            'Skip selected processing steps when generating outputs from the raw BOLD '
-            "series, whatever fMRIPrep's records say (a space delimited list).\n"
+            "Skip selected processing steps, whatever fMRIPrep's records say "
+            '(a space delimited list).\n'
             ' * slicetiming: do not slice-timing correct the raw BOLD series\n'
-            ' * fmap-jacobian: do not modulate fieldmap correction by the Jacobian'
+            ' * fmap-jacobian: do not modulate fieldmap correction by the Jacobian\n'
+            ' * goodvoxels: do not use the good-voxels mask fMRIPrep wrote (with its '
+            '--project-goodvoxels) when sampling onto surfaces and CIFTI grayordinates'
         ),
     )
     g_resample.add_argument(

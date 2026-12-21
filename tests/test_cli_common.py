@@ -64,6 +64,8 @@ def test_error_on_warnings(tmp_path):
         ['--slice-time-ref', 'end'],
         ['--slice-time-ref', '1.5'],
         ['--force', 'bbr'],
+        # fMRIPrep's good-voxels mask is never recomputed
+        ['--force', 'goodvoxels'],
         ['--ignore', 'fieldmaps'],
         ['--cifti-output', '32k'],
         # Replaced by --force resample
@@ -118,6 +120,13 @@ def test_force_and_ignore_stored(tmp_path, restore_config):
     _config_parse(tmp_path, '--force', 'resample', 'fmap-jacobian', '--ignore', 'slicetiming')
     assert config.workflow.force == ['resample', 'fmap-jacobian']
     assert config.workflow.ignore == ['slicetiming']
+
+
+def test_ignore_goodvoxels_with_force_resample(tmp_path, restore_config):
+    config = restore_config
+    _config_parse(tmp_path, '--force', 'resample', '--ignore', 'goodvoxels')
+    assert config.workflow.force == ['resample']
+    assert config.workflow.ignore == ['goodvoxels']
 
 
 def test_default_output_spaces(tmp_path, restore_config):

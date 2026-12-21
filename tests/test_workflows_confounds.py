@@ -332,6 +332,7 @@ def build_single_run_wf(
     cifti_output=None,
     output_spaces=(('MNI152NLin6Asym', {'res': '2'}), ('T1w', {})),
     force_resample=False,
+    ignore=(),
     echoes=None,
     **run_inputs,
 ):
@@ -394,6 +395,7 @@ def build_single_run_wf(
         config.workflow.denoise_method = ['nonaggr']
         config.workflow.dummy_scans = None
         config.workflow.force = ['resample'] if force_resample else []
+        config.workflow.ignore = list(ignore)
         config.workflow.melodic_dim = -200
         config.workflow.err_on_warn = False
         config.nipype.omp_nthreads = 1

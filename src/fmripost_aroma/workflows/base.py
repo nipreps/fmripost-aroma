@@ -333,8 +333,20 @@ def init_single_run_wf(bold_file):
         has_raw_bold=bool(config.execution.derivatives),
         multi_echo=multi_echo,
         force_resample='resample' in (config.workflow.force or ()),
+        ignore_goodvoxels='goodvoxels' in (config.workflow.ignore or ()),
         cifti_density=cifti_density,
     )
+    collected_cifti = [
+        space_plan.key
+        for space_plan in plan.outputs
+        if space_plan.kind == 'cifti' and space_plan.action == 'collect'
+    ]
+    if 'goodvoxels' in (config.workflow.ignore or ()) and collected_cifti:
+        # plan_run warns about the surfaces only
+        config.loggers.workflow.warning(
+            '--ignore goodvoxels has no effect on the CIFTI file collected from fMRIPrep '
+            f'({collected_cifti[0]}); use --force resample to generate it.'
+        )
 
     # Run ICA-AROMA
     ica_aroma_wf = init_ica_aroma_wf(
