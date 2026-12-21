@@ -115,7 +115,7 @@ RUN mkdir -p /opt/bids-validator/bin \
 #
 FROM ghcr.io/astral-sh/uv:python3.14-alpine AS templates
 ENV TEMPLATEFLOW_HOME="/templateflow"
-RUN uv pip install --system templateflow
+RUN uv pip install --system "templateflow >= 25.0, < 27"
 COPY scripts/fetch_templates.py fetch_templates.py
 RUN python fetch_templates.py
 
