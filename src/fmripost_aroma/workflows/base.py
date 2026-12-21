@@ -34,6 +34,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import yaml
+from fmripost.workflows.runs import estimate_datasink_mem_gb, output_shape
 from nipype.pipeline import engine as pe
 from packaging.version import Version
 
@@ -235,7 +236,7 @@ It is released under the [CC0]\
             datatype='figures',
         ),
         name='ds_report_summary',
-        run_without_submitting=True,
+        mem_gb=estimate_datasink_mem_gb(),
     )
     workflow.connect([(summary, ds_report_summary, [('out_report', 'in_file')])])
 
@@ -247,7 +248,7 @@ It is released under the [CC0]\
             datatype='figures',
         ),
         name='ds_report_about',
-        run_without_submitting=True,
+        mem_gb=estimate_datasink_mem_gb(),
     )
     workflow.connect([(about, ds_report_about, [('out_report', 'in_file')])])
 
@@ -297,7 +298,7 @@ def init_single_run_wf(bold_file):
     workflow.__desc__ = ''
 
     bold_metadata = config.execution.layout.get_metadata(bold_file)
-    mem_gb = estimate_bold_mem_usage(bold_file)[1]
+    n_volumes, mem_gb = estimate_bold_mem_usage(bold_file)
 
     datasets = fmriprep_dirs()
     run_inputs = collect_run(
@@ -354,6 +355,7 @@ def init_single_run_wf(bold_file):
         metadata=bold_metadata,
         mem_gb=mem_gb,
         sources=space_sources(plan.processing, bold_file=bold_file, run_inputs=run_inputs),
+        bold_shape=output_shape(plan.processing, run_inputs, n_volumes),
     )
     ica_aroma_wf.inputs.inputnode.skip_vols = skip_vols
     _connect_confounds(workflow, motion_wf, run_inputs, ica_aroma_wf, 'inputnode.confounds')
@@ -425,6 +427,7 @@ def init_single_run_wf(bold_file):
                 sidecar=sidecar,
                 metadata_file=metadata_file,
                 sources=sources,
+                bold_shape=output_shape(space_plan, run_inputs, n_volumes),
                 name=f'denoise_{space_slug(space_plan)}_wf',
             )
             denoise_wf.inputs.inputnode.skip_vols = skip_vols

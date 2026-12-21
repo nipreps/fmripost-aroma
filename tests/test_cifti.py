@@ -8,6 +8,7 @@ import nibabel as nb
 import numpy as np
 import pandas as pd
 import pytest
+from fmripost.workflows.runs import estimate_datasink_mem_gb
 
 from fmripost_aroma import config
 from fmripost_aroma.interfaces.confounds import CiftiSummary, ICADenoise
@@ -689,7 +690,7 @@ def test_generated_surface_provenance_needs_plan():
 
 
 @pytest.fixture
-def surface_plans(monkeypatch):
+def surface_plans(monkeypatch, tmp_path):
     """Plan fsnative and CIFTI (fsLR, 91k) output spaces, with fake surface workflows.
 
     The mock run has no surfaces, so ``plan_run`` adds the generated surface plans to
@@ -706,8 +707,15 @@ def surface_plans(monkeypatch):
 
     calls = {'surface': [], 'cifti': []}
     plan_run = planning.plan_run
+    # The planner only generates surfaces with the subject's own
+    midthickness = {}
+    for hemi in 'LR':
+        midthickness[hemi] = str(tmp_path / f'hemi-{hemi}_midthickness.surf.gii')
+        coordinates = nb.gifti.GiftiDataArray(np.zeros((12, 3), dtype='float32'))
+        nb.GiftiImage(darrays=[coordinates]).to_filename(midthickness[hemi])
 
     def _plan_run(run_inputs, spaces, **kwargs):
+        run_inputs.surfaces['midthickness'] = midthickness
         # The real planner sees the volumes only
         volumes = [(space, spec) for space, spec in spaces if space != 'fsnative']
         run_plan = plan_run(run_inputs, volumes, **{**kwargs, 'cifti_density': None})
@@ -791,6 +799,8 @@ def test_single_run_wf_denoises_surfaces(tmp_path, monkeypatch, surface_plans):
     assert connections == [('bold_gifti', 'inputnode.bold_file')]
     sink = fsnative_wf.get_node('ds_denoised_nonaggr')
     assert sink.inputs.hemi == ['L', 'R']
+    # Each hemisphere's series is read to write it, and a CIFTI file is only copied
+    assert sink.mem_gb > estimate_datasink_mem_gb()
     assert sink.inputs.space == 'fsnative'
     assert sink.inputs.meta_dict['RepetitionTime'] == 2.0
     assert sink.inputs.meta_dict['NonSteadyStateVolumes'] == 2

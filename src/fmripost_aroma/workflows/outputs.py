@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 from fmripost.interfaces.nipost import NiPostResampleImage
+from fmripost.workflows.runs import estimate_datasink_mem_gb
 from nipype.interfaces import utility as niu
 from nipype.pipeline import engine as pe
 from niworkflows.utils.images import dseg_label
@@ -141,6 +142,7 @@ def init_func_fit_reports_wf(
             dismiss_entities=['echo'],
         ),
         name='ds_epi_mni_report',
+        mem_gb=estimate_datasink_mem_gb(),
     )
     workflow.connect([
         (inputnode, ds_epi_mni_report, [('source_file', 'source_file')]),
