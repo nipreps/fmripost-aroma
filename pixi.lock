@@ -7351,7 +7351,7 @@ packages:
   - seaborn
   - sentry-sdk>=2.0,<3
   - smriprep>=0.21.0
-  - templateflow>=25.0,<27
+  - templateflow>=25.0
   - toml>=0.10
   requires_python: '>=3.13'
 - pypi: git+https://github.com/nipreps/fmripost.git?rev=4f1c26b710056ca956b3e16b5d8ef91c3fe3ffe9#4f1c26b710056ca956b3e16b5d8ef91c3fe3ffe9
