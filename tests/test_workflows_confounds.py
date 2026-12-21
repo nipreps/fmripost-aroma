@@ -455,6 +455,25 @@ def test_single_run_wf_uses_standin(tmp_path, monkeypatch):
     assert sink.inputs.base_directory == str(tmp_path / 'out')
 
 
+def test_single_run_wf_denoises_every_space(tmp_path, monkeypatch):
+    """Every output space's series still reaches its denoising in the executed graph.
+
+    nipype expands the nested workflows by editing the connections in place, so a list of
+    connections shared by two spaces would lose one of them.
+    """
+    workflow, _, _ = build_single_run_wf(tmp_path, monkeypatch)
+    buffers = {
+        destination._hierarchy.split('.')[-1]: (source.name, sorted(data['connect']))
+        for source, destination, data in workflow._create_flat_graph().edges(data=True)
+        if source.name.startswith('buffer_') and '.denoise_' in destination._hierarchy
+    }
+    connections = [('bold', 'bold_file'), ('bold_mask', 'bold_mask')]
+    assert buffers == {
+        'denoise_MNI152NLin6Asym_res_2_wf': ('buffer_MNI152NLin6Asym_res_2', connections),
+        'denoise_T1w_wf': ('buffer_T1w', connections),
+    }
+
+
 def test_single_run_wf_multi_echo_names(tmp_path, monkeypatch):
     """A multi-echo run is named as fMRIPrep's combined series, without ``echo``."""
     workflow, series, raw_bold = build_single_run_wf(tmp_path, monkeypatch, echoes=(1, 2, 3))

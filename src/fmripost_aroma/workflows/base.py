@@ -437,7 +437,8 @@ def init_single_run_wf(bold_file):
             )
 
             workflow.connect([
-                (buffers[space_plan.key], denoise_wf, _BUFFER_INPUTS[kind]),
+                # A copy: nipype keeps this list, and empties it when it runs the workflow
+                (buffers[space_plan.key], denoise_wf, list(_BUFFER_INPUTS[kind])),
                 (ica_aroma_wf, denoise_wf, [
                     ('outputnode.mixing', 'inputnode.mixing'),
                     ('outputnode.aroma_features', 'inputnode.classifications'),
@@ -608,11 +609,12 @@ def denoised_provenance(
 
     A collected series keeps the timing fMRIPrep recorded in its sidecar; a collected
     CIFTI file also keeps its description of the grayordinates (see
-    :func:`cifti_provenance`). A generated volume gets timing from the raw metadata and
-    the replayed slice-timing decision, and records where that decision and the Jacobian
-    decision came from. A generated surface or CIFTI file has the timing of the volume
-    it was sampled from (the anatomical reference's, or MNI152NLin6Asym's), so it needs
-    ``run_plan``.
+    :func:`cifti_provenance`). So does a volume made from fMRIPrep's multi-echo series in
+    the BOLD reference (``source='boldref'``), with that series' sidecar. Any other
+    generated volume gets timing from the raw metadata and the replayed slice-timing
+    decision, and records where that decision and the Jacobian decision came from.
+    A generated surface or CIFTI file has the timing of the volume it was sampled from
+    (the anatomical reference's, or MNI152NLin6Asym's), so it needs ``run_plan``.
 
     Returns
     -------
@@ -658,9 +660,16 @@ def denoised_provenance(
         )
         return sidecar, sources
 
-    if space_plan.action == 'collect':
-        # fMRIPrep writes one sidecar per hemisphere, with the same timing
-        series = space_plan.bold['L'] if kind == 'surface' else space_plan.bold
+    if space_plan.action == 'collect' or space_plan.source == 'boldref':
+        if space_plan.action == 'generate':
+            # fMRIPrep's combined series, or its echoes, which share their timing
+            series = space_plan.boldref_bold or run_inputs.echoes[0]
+        elif kind == 'surface':
+            # fMRIPrep writes one sidecar per hemisphere, with the same timing
+            series = space_plan.bold['L']
+        else:
+            series = space_plan.bold
+
         sidecar_file = _sidecar_path(series)
         fmriprep_sidecar = None
         if sidecar_file.is_file():
