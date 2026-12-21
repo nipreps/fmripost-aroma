@@ -22,6 +22,7 @@
 #
 """fMRIPost-AROMA workflows to run ICA-AROMA."""
 
+from fmripost.workflows.runs import estimate_datasink_mem_gb
 from nipype.interfaces import utility as niu
 from nipype.pipeline import engine as pe
 
@@ -76,6 +77,7 @@ def init_ica_aroma_wf(
     mem_gb: dict,
     susan_fwhm: float = SUSAN_FWHM,
     sources=None,
+    bold_shape=None,
 ):
     """Build a workflow that runs `ICA-AROMA`_.
 
@@ -126,6 +128,9 @@ def init_ica_aroma_wf(
         Paths of the files the decomposition was computed from (the BOLD series in
         MNI152NLin6Asym and its brain mask, or the files they were generated from),
         written to ``Sources`` of the components map and the mixing matrix as BIDS URIs.
+    bold_shape
+        Shape of the BOLD series in MNI152NLin6Asym, to estimate the memory that writing
+        out the components needs.
 
     Inputs
     ------
@@ -333,8 +338,7 @@ in the corresponding confounds file.
             dismiss_entities=('echo', 'den', 'res'),
         ),
         name='ds_report_ica_aroma',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(),
     )
     workflow.connect([(aroma_rpt, ds_report_ica_aroma, [('out_report', 'in_file')])])
 
@@ -380,6 +384,12 @@ in the corresponding confounds file.
         (ica_aroma, ica_metadata, [('aroma_features', 'metrics_file')]),
     ])  # fmt:skip
 
+    # One map per component: --melodic-dimensionality, or fewer than there are volumes
+    components_shape = None
+    if bold_shape:
+        n_components = min(abs(config.workflow.melodic_dim or 0) or bold_shape[3], bold_shape[3])
+        components_shape = (*bold_shape[:3], n_components)
+
     ds_components = pe.Node(
         DerivativesDataSink(
             base_directory=config.execution.output_dir,
@@ -396,8 +406,7 @@ in the corresponding confounds file.
             dismiss_entities=('echo', 'den', 'desc'),
         ),
         name='ds_components',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(components_shape),
     )
     workflow.connect([
         (select_melodic_files, ds_components, [('component_maps', 'in_file')]),
@@ -421,8 +430,7 @@ in the corresponding confounds file.
             dismiss_entities=('echo', 'den'),
         ),
         name='ds_components_thresholded',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(components_shape),
     )
     workflow.connect([
         (select_melodic_files, ds_components_thresholded, [('thresholded_maps', 'in_file')]),
@@ -450,8 +458,7 @@ in the corresponding confounds file.
             dismiss_entities=('echo', 'den', 'desc'),
         ),
         name='ds_mixing',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(),
     )
     workflow.connect([
         (mixing_to_tsv, ds_mixing, [('out_file', 'in_file')]),
@@ -472,8 +479,7 @@ in the corresponding confounds file.
             dismiss_entities=('echo', 'den', 'res', 'desc'),
         ),
         name='ds_aroma_features',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(),
     )
     workflow.connect([
         (ica_aroma, ds_aroma_features, [
@@ -495,8 +501,7 @@ in the corresponding confounds file.
             dismiss_entities=('echo', 'den', 'space', 'cohort', 'res'),
         ),
         name='ds_aroma_confounds',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(),
     )
     workflow.connect([
         (ica_aroma_confound_extraction, ds_aroma_confounds, [('aroma_confounds', 'in_file')]),
@@ -517,8 +522,7 @@ in the corresponding confounds file.
             dismiss_entities=('echo', 'den', 'res'),
         ),
         name='ds_report_metrics',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(),
     )
     workflow.connect([(metrics_rpt, ds_report_metrics, [('out_report', 'in_file')])])
 
@@ -535,6 +539,7 @@ def init_denoise_wf(
     sidecar=None,
     metadata_file=False,
     sources=None,
+    bold_shape=None,
     name=None,
 ):
     """Build a workflow that denoises a BOLD series using AROMA confounds.
@@ -573,6 +578,9 @@ def init_denoise_wf(
         Paths of the files the series was computed from. ICA-AROMA's mixing matrix
         and classifications (``mixing_file`` and ``metrics_file``) are added, and all
         are written to ``Sources`` as BIDS URIs.
+    bold_shape
+        Shape of the series (see :func:`fmripost.workflows.runs.output_shape`), to
+        estimate the memory that writing it out needs.
     name
         Workflow name; by default, derived from ``bold_file``.
 
@@ -727,8 +735,7 @@ def init_denoise_wf(
             ),
             f'ds_denoised_{denoise_method}',
             ['in_file', 'hemi'],
-            run_without_submitting=True,
-            mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+            mem_gb=estimate_datasink_mem_gb(bold_shape),
         )
         if surface:
             ds_denoised.inputs.hemi = ['L', 'R']

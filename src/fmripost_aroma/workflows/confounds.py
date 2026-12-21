@@ -73,12 +73,12 @@ def init_motion_confounds_wf(
         The stand-in confounds TSV.
 
     """
+    from fmripost.workflows.runs import estimate_datasink_mem_gb
     from nipype.interfaces import utility as niu
     from nipype.pipeline import engine as pe
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
     from niworkflows.interfaces.confounds import FramewiseDisplacement, FSLMotionParams
 
-    from fmripost_aroma import config
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
     from fmripost_aroma.interfaces.confounds import MotionConfounds
 
@@ -161,8 +161,7 @@ def init_motion_confounds_wf(
             },
         ),
         name='ds_motion_confounds',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(),
     )
 
     workflow.connect([
@@ -225,12 +224,12 @@ def init_carpetplot_wf(
     """
     from fmripost.interfaces.confounds import FMRISummary
     from fmripost.interfaces.nipost import NiPostResampleImage
+    from fmripost.workflows.runs import estimate_datasink_mem_gb
     from nipype.interfaces import utility as niu
     from nipype.pipeline import engine as pe
     from niworkflows.engine.workflows import LiterateWorkflow as Workflow
     from templateflow.api import get as get_template
 
-    from fmripost_aroma.config import DEFAULT_MEMORY_MIN_GB
     from fmripost_aroma.interfaces.bids import DerivativesDataSink
     from fmripost_aroma.interfaces.confounds import CiftiSummary
 
@@ -274,8 +273,7 @@ def init_carpetplot_wf(
             dismiss_entities=('echo', 'den', 'res'),
         ),
         name='ds_report_bold_conf',
-        run_without_submitting=True,
-        mem_gb=DEFAULT_MEMORY_MIN_GB,
+        mem_gb=estimate_datasink_mem_gb(),
     )
 
     workflow = Workflow(name=name)
