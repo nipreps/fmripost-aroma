@@ -147,7 +147,9 @@ onto the surfaces *fMRIPrep* reconstructed, as *fMRIPrep* samples it, with
 *Connectome Workbench*.
 No registration is run: template surfaces are reached through *fMRIPrep*'s registration
 spheres and *TemplateFlow*'s.
-*fMRIPrep*'s good-voxels mask is used if it wrote one.
+*fMRIPrep*'s good-voxels mask is used if it wrote one (with ``--project-goodvoxels``),
+unless ``--ignore goodvoxels`` is given. This has no effect on the surfaces and CIFTI
+files collected from *fMRIPrep*; ``--force resample`` generates them instead.
 Each hemisphere's series is denoised with the same mixing matrix and classifications
 as every other output space, at every vertex.
 
