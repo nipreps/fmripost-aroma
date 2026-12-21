@@ -276,7 +276,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmripost.git?rev=4307986e09f1163d5a7e98ee1a020f2f8193dca3#4307986e09f1163d5a7e98ee1a020f2f8193dca3
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=662fd34db4946f16faffc28a36f67fcdf8e1d680#662fd34db4946f16faffc28a36f67fcdf8e1d680
       - pypi: git+https://github.com/nipreps/nipost.git?rev=62bd339be05535b1ef8b6fe383d0a551e29260a0#62bd339be05535b1ef8b6fe383d0a551e29260a0
       - pypi: https://files.pythonhosted.org/packages/07/c6/32ce7a8205177795d00f0d9a485eaba8a53b9f497ce9577139e33386491b/smriprep-0.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/10/c2/6604a71269e0c1bd75656d5a001432d16f2cc5b8c057140ec797155c295e/rdflib-7.6.0-py3-none-any.whl
@@ -628,7 +628,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmripost.git?rev=4307986e09f1163d5a7e98ee1a020f2f8193dca3#4307986e09f1163d5a7e98ee1a020f2f8193dca3
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=662fd34db4946f16faffc28a36f67fcdf8e1d680#662fd34db4946f16faffc28a36f67fcdf8e1d680
       - pypi: git+https://github.com/nipreps/nipost.git?rev=62bd339be05535b1ef8b6fe383d0a551e29260a0#62bd339be05535b1ef8b6fe383d0a551e29260a0
       - pypi: https://files.pythonhosted.org/packages/07/c6/32ce7a8205177795d00f0d9a485eaba8a53b9f497ce9577139e33386491b/smriprep-0.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/10/c2/6604a71269e0c1bd75656d5a001432d16f2cc5b8c057140ec797155c295e/rdflib-7.6.0-py3-none-any.whl
@@ -832,7 +832,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/python_abi-3.14-9_cp314.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmripost.git?rev=4307986e09f1163d5a7e98ee1a020f2f8193dca3#4307986e09f1163d5a7e98ee1a020f2f8193dca3
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=662fd34db4946f16faffc28a36f67fcdf8e1d680#662fd34db4946f16faffc28a36f67fcdf8e1d680
       - pypi: git+https://github.com/nipreps/nipost.git?rev=62bd339be05535b1ef8b6fe383d0a551e29260a0#62bd339be05535b1ef8b6fe383d0a551e29260a0
       - pypi: https://files.pythonhosted.org/packages/01/f9/575c8d760eae1fc99651b7cc5efd96ad5379ca4d6b53750b0fb4fe983f34/imagesize-2.0.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/02/10/5da547df7a391dcde17f59520a231527b8571e6f46fc8efb02ccb370ab12/docutils-0.22.4-py3-none-any.whl
@@ -1235,7 +1235,7 @@ environments:
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-misc_tcl-2607.0-0.conda
       - conda: https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/noarch/fsl-sub-2.11-py_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmripost.git?rev=4307986e09f1163d5a7e98ee1a020f2f8193dca3#4307986e09f1163d5a7e98ee1a020f2f8193dca3
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=662fd34db4946f16faffc28a36f67fcdf8e1d680#662fd34db4946f16faffc28a36f67fcdf8e1d680
       - pypi: git+https://github.com/nipreps/nipost.git?rev=62bd339be05535b1ef8b6fe383d0a551e29260a0#62bd339be05535b1ef8b6fe383d0a551e29260a0
       - pypi: https://files.pythonhosted.org/packages/07/c6/32ce7a8205177795d00f0d9a485eaba8a53b9f497ce9577139e33386491b/smriprep-0.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/08/ee/bd12dbd819e3c3ef51d84f5e88c19b3d358a24f59be739b8b52800a1f6b2/codecarbon-2.7.0-py3-none-any.whl
@@ -1345,7 +1345,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/python_abi-3.14-9_cp314.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/nipreps/fmripost.git?rev=4307986e09f1163d5a7e98ee1a020f2f8193dca3#4307986e09f1163d5a7e98ee1a020f2f8193dca3
+      - pypi: git+https://github.com/nipreps/fmripost.git?rev=662fd34db4946f16faffc28a36f67fcdf8e1d680#662fd34db4946f16faffc28a36f67fcdf8e1d680
       - pypi: git+https://github.com/nipreps/nipost.git?rev=62bd339be05535b1ef8b6fe383d0a551e29260a0#62bd339be05535b1ef8b6fe383d0a551e29260a0
       - pypi: https://files.pythonhosted.org/packages/07/c6/32ce7a8205177795d00f0d9a485eaba8a53b9f497ce9577139e33386491b/smriprep-0.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl
@@ -7328,7 +7328,7 @@ packages:
   requires_dist:
   - click
   - codecarbon>=2
-  - fmripost @ git+https://github.com/nipreps/fmripost.git@4307986e09f1163d5a7e98ee1a020f2f8193dca3
+  - fmripost @ git+https://github.com/nipreps/fmripost.git@662fd34db4946f16faffc28a36f67fcdf8e1d680
   - matplotlib>=3.10
   - migas>=0.4.0
   - msgspec>=0.19
@@ -7354,9 +7354,9 @@ packages:
   - templateflow>=25.0
   - toml>=0.10
   requires_python: '>=3.13'
-- pypi: git+https://github.com/nipreps/fmripost.git?rev=4307986e09f1163d5a7e98ee1a020f2f8193dca3#4307986e09f1163d5a7e98ee1a020f2f8193dca3
+- pypi: git+https://github.com/nipreps/fmripost.git?rev=662fd34db4946f16faffc28a36f67fcdf8e1d680#662fd34db4946f16faffc28a36f67fcdf8e1d680
   name: fmripost
-  version: 0.3.1.dev15+g4307986e0
+  version: 0.3.1.dev16+g662fd34db
   requires_dist:
   - acres
   - msgspec>=0.19
