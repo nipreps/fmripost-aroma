@@ -135,7 +135,7 @@ def test_aggressive_denoising_matches_nifti_masker(tmp_path, ica, method):
     masker = NiftiMasker(
         mask_img=mask_file,
         standardize_confounds=True,
-        standardize=False,
+        standardize=None,
         smoothing_fwhm=None,
         detrend=False,
         low_pass=None,

@@ -363,7 +363,7 @@ def denoise_timeseries(data, *, method, rejected, accepted):
     return clean(
         data,
         detrend=False,
-        standardize=False,
+        standardize=None,
         standardize_confounds=True,
         t_r=None,
         low_pass=None,
