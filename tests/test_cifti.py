@@ -772,3 +772,28 @@ def test_single_run_wf_denoises_surfaces(tmp_path, monkeypatch, surface_plans):
     desc = workflow.visit_desc()
     assert 'fsnative' in desc
     assert 'at every vertex for surfaces' in desc
+
+
+@pytest.mark.parametrize('ignore', [[], ['goodvoxels']])
+def test_ignore_goodvoxels(tmp_path, monkeypatch, ignore):
+    """--ignore goodvoxels reaches the plan, and can't change the CIFTI file fMRIPrep wrote."""
+    from fmripost.utils import planning
+
+    from tests.test_workflows_confounds import build_single_run_wf
+
+    plan_run = planning.plan_run
+    ignored = []
+    warnings = []
+
+    def _plan_run(*args, **kwargs):
+        ignored.append(kwargs['ignore_goodvoxels'])
+        return plan_run(*args, **kwargs)
+
+    monkeypatch.setattr(planning, 'plan_run', _plan_run)
+    monkeypatch.setattr(config.loggers.workflow, 'warning', lambda msg, *_: warnings.append(msg))
+    cifti = _write_cifti(tmp_path / 'bold.dtseries.nii', np.zeros((6, 38), 'f4'))
+    build_single_run_wf(tmp_path, monkeypatch, cifti_output='91k', ignore=ignore, cifti=cifti)
+    assert ignored == [bool(ignore)]
+    found = [msg for msg in warnings if '--ignore goodvoxels has no effect' in msg]
+    assert len(found) == len(ignore)
+    assert all('fsLR:den-91k' in msg for msg in found)
