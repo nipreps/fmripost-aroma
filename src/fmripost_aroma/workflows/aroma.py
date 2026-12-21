@@ -553,7 +553,7 @@ def init_denoise_wf(
         BIDS entities of the space (``space``, ``cohort``, ``res`` or ``den``) for the
         outputs.
     carpetplots
-        Whether to plot carpet plots. The carpet-plot parcellation is warped into
+        Whether to plot carpet plots. The carpet-plot parcellation is aligned to
         MNI152NLin6Asym, so for volumes this is only valid for series in that space.
         A CIFTI series is plotted by grayordinate structure, and surfaces are never
         plotted.

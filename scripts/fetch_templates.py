@@ -27,18 +27,13 @@ def fetch_MNI6():
     """
     Expected templates:
 
-    tpl-MNI152NLin6Asym/tpl-MNI152NLin6Asym_from-MNI152NLin2009cAsym_mode-image_xfm.h5
     tpl-MNI152NLin6Asym/tpl-MNI152NLin6Asym_res-02_desc-brain_T1w.nii.gz
     tpl-MNI152NLin6Asym/tpl-MNI152NLin6Asym_res-02_T1w.nii.gz
     tpl-MNI152NLin6Asym/tpl-MNI152NLin6Asym_res-02_desc-brain_mask.nii.gz
     """
     template = 'MNI152NLin6Asym'
 
-    # Used on every run: the transform that moves the carpet-plot segmentation into
-    # MNI152NLin6Asym, and the background of the EPI-to-MNI report
-    tf.get(
-        template, mode='image', suffix='xfm', extension='.h5', **{'from': 'MNI152NLin2009cAsym'}
-    )
+    # Used on every run: the background of the EPI-to-MNI report
     tf.get(template, resolution=2, desc='brain', suffix='T1w')
     # Used to generate the MNI152NLin6Asym res-2 series from the raw BOLD series
     tf.get(template, resolution=2, desc=None, suffix='T1w')

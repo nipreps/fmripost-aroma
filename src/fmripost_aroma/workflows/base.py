@@ -418,7 +418,7 @@ def init_single_run_wf(bold_file):
                 bold_file=name_source,
                 metadata=bold_metadata,
                 entities=space_plan.entities,
-                # The carpet-plot parcellation is warped into MNI152NLin6Asym, and a
+                # The carpet-plot parcellation is aligned to MNI152NLin6Asym, and a
                 # CIFTI file is plotted by grayordinate structure
                 carpetplots=kind == 'cifti' or space_plan.key == plan.processing.key,
                 kind=kind,

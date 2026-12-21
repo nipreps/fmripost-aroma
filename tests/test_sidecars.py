@@ -436,6 +436,7 @@ def test_fit_reports_resample_dseg_with_nipost():
 
 def test_carpetplot_resamples_parcellation_with_nipost():
     from fmripost.interfaces.nipost import NiPostResampleImage
+    from nipype.interfaces.base import isdefined
 
     from fmripost_aroma.workflows.confounds import init_carpetplot_wf
 
@@ -448,9 +449,8 @@ def test_carpetplot_resamples_parcellation_with_nipost():
         'tpl-MNI152NLin2009cAsym_res-01_desc-carpet_dseg.nii.gz',
         'tpl-MNI152NLin2009cAsym_res-1_desc-carpet_dseg.nii.gz',
     )
-    assert [Path(xfm).name for xfm in resample_parc.inputs.transforms] == [
-        'tpl-MNI152NLin6Asym_from-MNI152NLin2009cAsym_mode-image_xfm.h5',
-    ]
+    # The atlas's labels are already aligned to MNI152NLin6Asym
+    assert not isdefined(resample_parc.inputs.transforms)
     edges = workflow._graph.get_edge_data(workflow.get_node('inputnode'), resample_parc)
     assert edges['connect'] == [('bold_mask', 'target_ref')]
 
