@@ -109,7 +109,9 @@ def mock_config():
     config.execution.bids_dir = _write_skeleton(bids_dir)
     config.execution.derivatives = {}
     config.execution.bids_filters = None
+    config.execution.session_label = None
     config.execution.task_id = None
+    config.execution.echo_idx = None
     config.execution.output_dir = output_dir
     config.execution.work_dir = work_dir
     config.execution.log_dir = log_dir

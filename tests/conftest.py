@@ -293,6 +293,8 @@ def restore_config():
     for name, value in (
         ('participant_label', None),
         ('task_id', None),
+        ('session_label', None),
+        ('echo_idx', None),
         ('bids_filters', None),
         ('derivatives', {}),
         ('bids_database_dir', None),

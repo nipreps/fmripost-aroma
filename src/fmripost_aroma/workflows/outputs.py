@@ -139,7 +139,6 @@ def init_func_fit_reports_wf(
             desc='normalization',
             suffix='bold',
             datatype='figures',
-            dismiss_entities=['echo'],
         ),
         name='ds_epi_mni_report',
         mem_gb=estimate_datasink_mem_gb(),

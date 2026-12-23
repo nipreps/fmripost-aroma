@@ -478,8 +478,12 @@ class execution(_Config):
     """Unique identifier of this particular run."""
     participant_label = None
     """List of participant identifiers that are to be preprocessed."""
+    session_label = None
+    """List of session identifiers that are to be postprocessed."""
     task_id = None
     """Select a particular task from all available in the dataset."""
+    echo_idx = None
+    """Select a particular echo of multi-echo runs, to be processed on its own."""
     templateflow_home = _templateflow_home
     """The root folder of the TemplateFlow client."""
     work_dir = Path('work').absolute()
