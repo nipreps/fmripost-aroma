@@ -1,0 +1,10 @@
+# The Tests workflow uploads coverage six times: three test environments and three
+# integration scenarios. Wait for all of them, so that a pull request is not compared with
+# main before its integration coverage is in. Update both numbers with the job matrices in
+# .github/workflows/test.yml.
+codecov:
+  notify:
+    after_n_builds: 6
+
+comment:
+  after_n_builds: 6
