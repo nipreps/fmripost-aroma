@@ -22,7 +22,7 @@ dependencies = [
   "codecarbon >= 2",
   # TEMPORARY: fmripost's main branch, for its surface and CIFTI outputs, until its
   # next release
-  "fmripost @ git+https://github.com/nipreps/fmripost.git@662fd34db4946f16faffc28a36f67fcdf8e1d680",
+  "fmripost @ git+https://github.com/nipreps/fmripost.git@73c0874c8ecb43d963a2a30e0e1e567e5b33950b",
   "matplotlib >= 3.10",
   "migas >= 0.4.0",
   "msgspec >= 0.19",
