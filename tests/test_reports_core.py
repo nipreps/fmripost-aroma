@@ -128,3 +128,26 @@ def test_generate_reports_session_label(tmp_path, monkeypatch):
     ]
     # The filters in the configuration are not modified
     assert config.execution.bids_filters == {'session': 'a'}
+
+
+def test_generate_reports_task_id(tmp_path, monkeypatch):
+    """Per-session reports cover only the sessions that have the task of --task-id."""
+    tasks = {'a': 'rest', 'b': 'rest', 'c': 'nback'}
+
+    class _Layout:
+        def get_sessions(self, subject, task=None, **filters):
+            return [ses for ses, name in tasks.items() if task in (None, name)]
+
+    monkeypatch.setattr(config.execution, 'layout', _Layout())
+    monkeypatch.setattr(config.execution, 'aggr_ses_reports', 1)
+    monkeypatch.setattr(config.execution, 'bids_filters', {'task': 'rest'})
+    monkeypatch.setattr(config.execution, 'session_label', None)
+    monkeypatch.setattr(config.execution, 'task_id', 'nback')
+    calls = _record_run_reports(monkeypatch)
+
+    core.generate_reports('01', tmp_path, 'uuid')
+
+    assert [call['out_filename'] for call in calls] == [
+        'sub-01_anat.html',
+        'sub-01_ses-c_func.html',
+    ]

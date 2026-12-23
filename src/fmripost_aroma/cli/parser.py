@@ -613,9 +613,9 @@ def _build_parser(**kwargs):
         '--notrack',
         action='store_true',
         default=False,
-        help='Opt-out of sending tracking information of this run to '
-        'the FMRIPREP developers. This information helps to '
-        'improve FMRIPREP and provides an indicator of real '
+        help='Opt out of sending tracking information of this run to '
+        'the NiPreps developers. This information helps to '
+        'improve NiPreps and provides an indicator of real '
         'world usage crucial for obtaining funding.',
     )
     g_other.add_argument(
