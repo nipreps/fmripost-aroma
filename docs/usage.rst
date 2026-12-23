@@ -45,6 +45,29 @@ Command-Line Arguments
    :nodefault:
    :nodefaultconst:
 
+Selecting sessions and echoes
+-----------------------------
+
+By default, every BOLD run of the selected participants is processed.
+``--session-label`` restricts them to one or more sessions, as ``--task-id`` does to a task::
+
+    $ fmripost_aroma /data/bids /data/out participant \
+        --session-label pre post
+
+Multi-echo runs are processed as *fMRIPrep*'s combination of their echoes.
+To process one echo on its own instead, select it with ``--echo-idx``::
+
+    $ fmripost_aroma /data/bids /data/out participant \
+        --derivatives fmriprep=/data/fmriprep --echo-idx 2
+
+Runs without that echo are left out, and the outputs keep the ``echo`` entity
+(e.g., ``sub-01_task-rest_echo-2_...``).
+The echo's preprocessed series is collected when *fMRIPrep* wrote it (with its own
+``--echo-idx``, or in the BOLD reference, ``--me-output-echos``). Otherwise, it is generated
+from the raw data, with the transforms *fMRIPrep* estimated for the run, so the raw
+dataset is needed.
+
+
 .. _prev_derivs:
 
 Reusing precomputed derivatives

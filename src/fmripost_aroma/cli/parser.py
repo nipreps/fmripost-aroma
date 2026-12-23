@@ -115,6 +115,9 @@ def _build_parser(**kwargs):
     def _drop_sub(value):
         return value[4:] if value.startswith('sub-') else value
 
+    def _drop_ses(value):
+        return value.removeprefix('ses-')
+
     def _filter_pybids_none_any(dct):
         """Convert ``null`` and ``"*"`` to PyBIDS ``Query`` values, also inside lists."""
         from bids.layout import Query
@@ -274,10 +277,33 @@ def _build_parser(**kwargs):
         ),
     )
     g_bids.add_argument(
+        '--session-label',
+        '--session_label',
+        action='store',
+        nargs='+',
+        type=_drop_ses,
+        help=(
+            'A space delimited list of session identifiers or a single '
+            'identifier (the ses- prefix can be removed)'
+        ),
+    )
+    g_bids.add_argument(
         '-t',
         '--task-id',
         action='store',
         help='Select a specific task to be processed',
+    )
+    g_bids.add_argument(
+        '--echo-idx',
+        action='store',
+        type=PositiveInt,
+        help=(
+            'Select a specific echo to be processed in a multi-echo series, instead of '
+            'the combined echoes. Only runs with this echo are processed, and outputs '
+            'are named with its ``echo`` entity. The series of the echo is collected if '
+            'fMRIPrep wrote it, or else generated from the raw data (see '
+            '``--derivatives``).'
+        ),
     )
     g_bids.add_argument(
         '--bids-filter-file',

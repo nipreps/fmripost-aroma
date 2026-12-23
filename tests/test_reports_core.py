@@ -105,3 +105,26 @@ def test_generate_reports_keeps_subject_label(tmp_path, monkeypatch):
         'sub-s01_ses-a_func.html',
         'sub-s01_ses-b_func.html',
     ]
+
+
+def test_generate_reports_session_label(tmp_path, monkeypatch):
+    """Per-session reports cover only the sessions of --session-label."""
+
+    class _Layout:
+        def get_sessions(self, subject, session=None, **filters):
+            return [ses for ses in ('a', 'b', 'c') if session is None or ses in session]
+
+    monkeypatch.setattr(config.execution, 'layout', _Layout())
+    monkeypatch.setattr(config.execution, 'aggr_ses_reports', 1)
+    monkeypatch.setattr(config.execution, 'bids_filters', {'session': 'a'})
+    monkeypatch.setattr(config.execution, 'session_label', ['b', 'd'])
+    calls = _record_run_reports(monkeypatch)
+
+    core.generate_reports('01', tmp_path, 'uuid')
+
+    assert [call['out_filename'] for call in calls] == [
+        'sub-01_anat.html',
+        'sub-01_ses-b_func.html',
+    ]
+    # The filters in the configuration are not modified
+    assert config.execution.bids_filters == {'session': 'a'}

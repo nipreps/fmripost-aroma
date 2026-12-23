@@ -131,7 +131,7 @@ def init_motion_confounds_wf(
             desc='motion',
             suffix='timeseries',
             extension='tsv',
-            dismiss_entities=('echo', 'space', 'cohort', 'res', 'den'),
+            dismiss_entities=('space', 'cohort', 'res', 'den'),
             meta_dict={
                 'Description': (
                     "A reconstruction of the motion columns of fMRIPrep's confounds, "
@@ -270,7 +270,7 @@ def init_carpetplot_wf(
         DerivativesDataSink(
             datatype='figures',
             extension='svg',
-            dismiss_entities=('echo', 'den', 'res'),
+            dismiss_entities=('den', 'res'),
         ),
         name='ds_report_bold_conf',
         mem_gb=estimate_datasink_mem_gb(),
