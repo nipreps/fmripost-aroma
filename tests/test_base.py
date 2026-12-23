@@ -503,3 +503,23 @@ def test_init_single_run_wf_echo_idx():
     for sink in sinks:
         assert '_echo-2_' in str(sink.inputs.source_file)
         assert 'echo' not in (sink.inputs.dismiss_entities or ())
+
+
+@pytest.mark.parametrize(
+    ('session_label', 'echo_idx', 'expected'),
+    [
+        (['pre', 'post'], 2, 'session pre, post, task <all> and echo 2'),
+        (['pre'], None, 'session pre, task <all> and echo <all>'),
+        (None, 2, 'session <all>, task <all> and echo 2'),
+    ],
+)
+def test_no_bold_images(monkeypatch, session_label, echo_idx, expected):
+    """The error lists the sessions, task and echo that selected no BOLD series."""
+    from fmripost_aroma.workflows.base import init_single_subject_wf
+
+    with mock_config():
+        # The mock dataset has one run, without sessions or echoes
+        monkeypatch.setattr(config.execution, 'session_label', session_label)
+        monkeypatch.setattr(config.execution, 'echo_idx', echo_idx)
+        with pytest.raises(RuntimeError, match=f'No BOLD images found.*{expected}'):
+            init_single_subject_wf('01')
