@@ -113,3 +113,19 @@ def test_bids_filters_toml_round_trip(execution, tmp_path):
 def test_unserialize_query_passthrough(value):
     """Only the exact serialized form of a ``Query`` member is converted."""
     assert config._unserialize_query(value) == value
+
+
+def test_empty_output_spaces_round_trip(tmp_path, monkeypatch):
+    """An empty --output-spaces (no outputs) is not replaced with the default spaces."""
+    from niworkflows.utils.spaces import SpatialReferences
+
+    spaces = SpatialReferences()
+    spaces.checkpoint()
+    monkeypatch.setattr(config.execution, 'output_spaces', spaces)
+    monkeypatch.setattr(config.workflow, 'spaces', None, raising=False)
+    saved = config.execution.get()['output_spaces']
+    assert saved == ''
+
+    monkeypatch.setattr(config.execution, 'output_spaces', saved)
+    config.init_spaces()
+    assert config.workflow.spaces.references == []
