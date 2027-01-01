@@ -40,7 +40,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: v0.85.0
           environments: ${{ matrix.environment }}
@@ -50,7 +50,7 @@ jobs:
       - name: Run test suite
         run: pixi run -e ${{ matrix.environment }} test
         timeout-minutes: 30
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: ${{ always() }}
         with:
           files: coverage.xml
@@ -72,7 +72,7 @@ jobs:
           path: ${{ runner.temp }}/test-data
           key: ds000005-${{ hashFiles('tests/data/ds000005_files.json') }}
           lookup-only: true
-      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         if: steps.restore.outputs.cache-hit != 'true'
         with:
           pixi-version: v0.85.0
@@ -110,7 +110,7 @@ jobs:
           path: ${{ runner.temp }}/test-data
           key: ds000005-${{ hashFiles('tests/data/ds000005_files.json') }}
           fail-on-cache-miss: true
-      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           pixi-version: v0.85.0
           environments: dev
@@ -134,7 +134,7 @@ jobs:
             !${{ runner.temp }}/out/**/*.dtseries.nii
           if-no-files-found: ignore
           retention-days: 7
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: ${{ always() }}
         with:
           files: coverage.xml
